@@ -908,11 +908,12 @@
                         <span><strong>Yetkili:</strong> {selectedExporter.contactPerson || '-'} ({selectedExporter.email || '-'})</span>
                       </div>
                       
-                      <div className="flex mt-4 space-x-1 border-b border-gray-200">
+                      <div className="flex mt-4 space-x-1 border-b border-gray-200 overflow-x-auto">
                         <TabButton active={activeTab === 'customers'} onClick={() => setActiveTab('customers')} icon={<Users />} label="Müşteriler" />
                         <TabButton active={activeTab === 'transporters'} onClick={() => setActiveTab('transporters')} icon={<Truck />} label="Nakliyeciler" />
                         <TabButton active={activeTab === 'proformas'} onClick={() => setActiveTab('proformas')} icon={<FileText className="w-5 h-5 text-rose-600" />} label="Proforma Fatura (Sipariş/Avans)" />
                         <TabButton active={activeTab === 'checklists'} onClick={() => setActiveTab('checklists')} icon={<FileSpreadsheet />} label="Check List / Evrak" />
+                        <TabButton active={activeTab === 'analytics'} onClick={() => setActiveTab('analytics')} icon={<Icon name="bar-chart-3" className="w-5 h-5 text-amber-600" />} label="Firma Satış Analizi" />
                       </div>
                     </div>
 
@@ -1001,6 +1002,13 @@
                           if (isFirebaseConfigured && db) await getColRef('checklists').doc(id).delete();
                           else setChecklists(checklists.filter(c => c.id !== id));
                         }}
+                      />
+                    )}
+                    {activeTab === 'analytics' && (
+                      <SalesAnalyticsManager
+                        data={currentChecklists}
+                        customers={currentCustomers}
+                        exporter={selectedExporter}
                       />
                     )}
                   </main>
@@ -1769,6 +1777,778 @@
                 )) : <tr><td colSpan={6} className="p-8 text-center text-slate-500">Nakliyeci kaydı bulunmuyor. Sağ üstten yeni nakliyeci ekleyebilirsiniz.</td></tr>}
               </tbody>
             </table>
+          </div>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // FİRMA BAZLI SATIŞ ANALİZİ, ÖZET TABLOLAR VE GRAFİKLER MODÜLÜ
+    // =========================================================================
+    function SalesAnalyticsManager({ data = [], customers = [], exporter }) {
+      const MONTHS_TR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+      const MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+      const parseNum = (val) => {
+        if (typeof val === 'number') return isNaN(val) ? 0 : val;
+        if (!val) return 0;
+        let s = String(val).replace(/\s/g, '');
+        if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '').replace(',', '.');
+        else if (s.includes(',')) s = s.replace(',', '.');
+        const n = parseFloat(s);
+        return isNaN(n) ? 0 : n;
+      };
+
+      const parseDocDate = (chk) => {
+        const raw = String(chk?.checklistDate || '').trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+          const [y, m, d] = raw.split('-').map(Number);
+          return { year: y, monthIdx: m - 1, timestamp: new Date(y, m - 1, d).getTime() };
+        }
+        if (/^\d{2}[./-]\d{2}[./-]\d{4}$/.test(raw)) {
+          const [d, m, y] = raw.split(/[./-]/).map(Number);
+          return { year: y, monthIdx: m - 1, timestamp: new Date(y, m - 1, d).getTime() };
+        }
+        if (chk?.createdAt) {
+          const dt = new Date(chk.createdAt);
+          if (!isNaN(dt.getTime())) {
+            return { year: dt.getFullYear(), monthIdx: dt.getMonth(), timestamp: dt.getTime() };
+          }
+        }
+        const now = new Date();
+        return { year: now.getFullYear(), monthIdx: now.getMonth(), timestamp: now.getTime() };
+      };
+
+      // Mevcut yılları tespit et
+      const availableYears = useMemo(() => {
+        const yrs = new Set();
+        data.forEach(chk => yrs.add(parseDocDate(chk).year));
+        if (yrs.size === 0) yrs.add(new Date().getFullYear());
+        return Array.from(yrs).sort((a, b) => b - a);
+      }, [data]);
+
+      // Müşterileri sevkiyat sayısına göre hazırla
+      const customerOptions = useMemo(() => {
+        const counts = {};
+        data.forEach(chk => {
+          if (chk.customerId) counts[chk.customerId] = (counts[chk.customerId] || 0) + 1;
+        });
+        return [...customers]
+          .map(c => ({ ...c, shipCount: counts[c.id] || 0 }))
+          .sort((a, b) => b.shipCount - a.shipCount || String(a.name || '').localeCompare(String(b.name || ''), 'tr-TR'));
+      }, [customers, data]);
+
+      const [selectedCustomerId, setSelectedCustomerId] = useState(() => {
+        const firstWithShip = customerOptions.find(c => c.shipCount > 0);
+        return firstWithShip ? firstWithShip.id : 'ALL';
+      });
+      const [selectedYear, setSelectedYear] = useState(() => String(availableYears[0] || new Date().getFullYear()));
+      const [selectedCurrency, setSelectedCurrency] = useState('ALL');
+      const [includeExtrasAndDuty, setIncludeExtrasAndDuty] = useState(false);
+      const [partSortDir, setPartSortDir] = useState('asc'); // Görseldeki gibi küçükten büyüğe ('asc') veya büyükten küçüğe ('desc')
+
+      // Seçili müşterinin dövizlerini tespit et
+      const availableCurrencies = useMemo(() => {
+        const set = new Set();
+        data.forEach(chk => {
+          if (selectedCustomerId !== 'ALL' && chk.customerId !== selectedCustomerId) return;
+          if (selectedYear !== 'ALL' && String(parseDocDate(chk).year) !== selectedYear) return;
+          set.add(chk.currency || 'EUR');
+        });
+        return Array.from(set);
+      }, [data, selectedCustomerId, selectedYear]);
+
+      // Aktif para birimi sembolü
+      const activeCurrency = useMemo(() => {
+        if (selectedCurrency !== 'ALL') return selectedCurrency;
+        if (availableCurrencies.length === 1) return availableCurrencies[0];
+        return 'EUR';
+      }, [selectedCurrency, availableCurrencies]);
+
+      // Tüm Analiz Hesaplamaları
+      const analytics = useMemo(() => {
+        const filteredChecklists = data.filter(chk => {
+          if (selectedCustomerId !== 'ALL' && chk.customerId !== selectedCustomerId) return false;
+          const dInfo = parseDocDate(chk);
+          if (selectedYear !== 'ALL' && String(dInfo.year) !== selectedYear) return false;
+          const curr = chk.currency || 'EUR';
+          if (selectedCurrency !== 'ALL' && curr !== selectedCurrency) return false;
+          return true;
+        });
+
+        // 12 Aylık Dizi
+        const monthly = Array.from({ length: 12 }, (_, mIdx) => ({
+          monthIdx: mIdx,
+          labelTR: MONTHS_TR[mIdx],
+          labelEN: MONTHS_EN[mIdx],
+          qty: 0,
+          amount: 0,
+          partsMap: new Map()
+        }));
+
+        const partsGlobalMap = new Map();
+        const invoicesList = [];
+        let grandQty = 0;
+        let grandAmount = 0;
+        let grandNetKg = 0;
+
+        // Faturaları tarih ve fatura numarasına göre kronolojik sırala
+        const sortedChecklists = [...filteredChecklists].sort((a, b) => {
+          const dA = parseDocDate(a).timestamp;
+          const dB = parseDocDate(b).timestamp;
+          if (dA !== dB) return dA - dB;
+          return String(a.invoiceNumber || '').localeCompare(String(b.invoiceNumber || ''), undefined, { numeric: true });
+        });
+
+        sortedChecklists.forEach(chk => {
+          const { monthIdx } = parseDocDate(chk);
+          const mBucket = monthly[monthIdx];
+          let invQty = 0;
+          let invAmount = 0;
+          let matSubtotal = 0;
+
+          (chk.items || []).forEach(it => {
+            const rawName = String(it.parcaAdi || '').trim();
+            if (!rawName && !it.adet && !it.tutar) return;
+            const partKey = (rawName || 'Diğer').toLocaleUpperCase('tr-TR');
+            const displayPartName = rawName || 'Diğer';
+
+            const q = parseNum(it.adet);
+            const f = parseNum(it.fiyat);
+            const t = parseNum(it.tutar) || (q * f);
+            const nKg = parseNum(it.netKg);
+
+            invQty += q;
+            invAmount += t;
+            matSubtotal += t;
+            grandNetKg += nKg;
+
+            // Aylık parça kırılımı
+            if (q > 0 || t > 0) {
+              const prevM = mBucket.partsMap.get(partKey) || { name: displayPartName, qty: 0, amount: 0 };
+              prevM.qty += q;
+              prevM.amount += t;
+              mBucket.partsMap.set(partKey, prevM);
+
+              // Yıllık genel parça kırılımı
+              const prevG = partsGlobalMap.get(partKey) || { name: displayPartName, qty: 0, amount: 0 };
+              prevG.qty += q;
+              prevG.amount += t;
+              partsGlobalMap.set(partKey, prevG);
+            }
+          });
+
+          if (includeExtrasAndDuty) {
+            (chk.extraCharges || []).forEach(ec => {
+              if (!ec?.description) return;
+              const a = parseNum(ec.adet ?? 1);
+              const f = parseNum(ec.fiyat);
+              const t = parseNum(ec.tutar) || (a * f);
+              invAmount += t;
+              const ecKey = `[EK] ${String(ec.description).trim().toLocaleUpperCase('tr-TR')}`;
+              const prevG = partsGlobalMap.get(ecKey) || { name: `${ec.description} (Ek)`, qty: 0, amount: 0 };
+              prevG.amount += t;
+              partsGlobalMap.set(ecKey, prevG);
+            });
+
+            if (chk.hasDutyFee) {
+              const directDuty = parseDirectDutyValue(chk.dutyFeeLabel);
+              const dutyAmt = directDuty !== null ? directDuty : (matSubtotal * (Number(chk.dutyFeeRate) || 0)) / 100;
+              invAmount += dutyAmt;
+              if (dutyAmt > 0) {
+                const prevG = partsGlobalMap.get('[DUTY]') || { name: 'Tax / Customs Duty', qty: 0, amount: 0 };
+                prevG.amount += dutyAmt;
+                partsGlobalMap.set('[DUTY]', prevG);
+              }
+            }
+          }
+
+          mBucket.qty += invQty;
+          mBucket.amount += invAmount;
+          grandQty += invQty;
+          grandAmount += invAmount;
+
+          invoicesList.push({
+            id: chk.id,
+            invoiceNumber: chk.invoiceNumber || '-',
+            date: formatDateTR(chk.checklistDate),
+            customerName: customers.find(c => c.id === chk.customerId)?.name || '-',
+            currency: chk.currency || 'EUR',
+            qty: invQty,
+            amount: invAmount
+          });
+        });
+
+        // Her ayın içindeki parçaları alfabetik sırala ve max adedi bul
+        const monthlyCards = monthly.map(m => {
+          const partsArr = Array.from(m.partsMap.values()).sort((a, b) =>
+            a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
+          );
+          const maxPartQty = partsArr.reduce((mx, p) => Math.max(mx, p.qty), 0) || 1;
+          return { ...m, parts: partsArr, maxPartQty };
+        });
+
+        const allParts = Array.from(partsGlobalMap.values());
+        const partsByQty = [...allParts].sort((a, b) =>
+          partSortDir === 'asc' ? (a.qty - b.qty || a.amount - b.amount) : (b.qty - a.qty || b.amount - a.amount)
+        );
+        const partsByAmount = [...allParts].sort((a, b) =>
+          partSortDir === 'asc' ? (a.amount - b.amount || a.qty - b.qty) : (b.amount - a.amount || b.qty - a.qty)
+        );
+
+        const activeMonths = monthlyCards.filter(m => m.qty > 0 || m.amount > 0);
+        const maxMonthQty = Math.max(1, ...monthlyCards.map(m => m.qty));
+        const maxMonthAmount = Math.max(1, ...monthlyCards.map(m => m.amount));
+
+        return {
+          monthlyCards,
+          activeMonths,
+          partsByQty,
+          partsByAmount,
+          invoicesList,
+          grandQty,
+          grandAmount,
+          grandNetKg,
+          maxMonthQty,
+          maxMonthAmount
+        };
+      }, [data, selectedCustomerId, selectedYear, selectedCurrency, includeExtrasAndDuty, partSortDir, customers]);
+
+      const selectedCustomerObj = customers.find(c => c.id === selectedCustomerId);
+      const reportTitle = `${selectedCustomerObj ? selectedCustomerObj.name.toLocaleUpperCase('tr-TR') : `${exporter?.name || ''} — TÜM FİRMALAR`} ${selectedYear === 'ALL' ? 'TÜM YILLAR' : selectedYear}`;
+      const sym = getSymbol(activeCurrency);
+
+      const fmtMoney = (n) => `${(n || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${sym}`;
+
+      // Tek Tıkla Çok Sayfalı Excel Raporu İndirme
+      const handleExportExcel = () => {
+        if (!window.XLSX) {
+          alert("Excel modülü hazır değil.");
+          return;
+        }
+        const wb = window.XLSX.utils.book_new();
+
+        // Sayfa 1: Özet Tablolar (Görsel 1 Düzeni)
+        const summaryRows = [
+          [reportTitle],
+          [],
+          ["AYLIK SATIŞ ADET VE TUTAR TOPLAMI"],
+          ["Ay (TARİH)", "Toplam Adet (Pcs)", "", "Ay (TARİH)", `Toplam Tutar (${sym})`],
+          ...analytics.activeMonths.map(m => [
+            m.labelTR, `${m.qty}.-Pcs`, "", m.labelTR, Number(m.amount.toFixed(2))
+          ]),
+          ["Genel Toplam", `${analytics.grandQty}.-Pcs`, "", "Genel Toplam", Number(analytics.grandAmount.toFixed(2))],
+          [],
+          ["PARÇA (MALZEME) ADET VE TUTAR TOPLAMI"],
+          ["Malzeme", "Toplam Adet (Pcs)", "", "Malzeme", `Toplam Tutar (${sym})`],
+          ...Array.from({ length: Math.max(analytics.partsByQty.length, analytics.partsByAmount.length) }).map((_, i) => [
+            analytics.partsByQty[i]?.name || '',
+            analytics.partsByQty[i] ? `${analytics.partsByQty[i].qty}.-Pcs` : '',
+            '',
+            analytics.partsByAmount[i]?.name || '',
+            analytics.partsByAmount[i] ? Number(analytics.partsByAmount[i].amount.toFixed(2)) : ''
+          ]),
+          ["Genel Toplam", `${analytics.grandQty}.-Pcs`, "", "Genel Toplam", Number(analytics.grandAmount.toFixed(2))],
+          [],
+          ["FATURA BAZLI TUTAR VE ADET TOPLAMI"],
+          ["FICHENO (Fatura No)", `Toplam Tutar (${sym})`, "", "FICHENO (Fatura No)", "Toplam Adet"],
+          ...analytics.invoicesList.map(inv => [
+            inv.invoiceNumber, Number(inv.amount.toFixed(2)), "", inv.invoiceNumber, `${inv.qty} Adet`
+          ]),
+          ["Genel Toplam", Number(analytics.grandAmount.toFixed(2)), "", "Genel Toplam", `${analytics.grandQty} Adet`]
+        ];
+
+        const ws1 = window.XLSX.utils.aoa_to_sheet(summaryRows);
+        ws1['!cols'] = [{ wch: 24 }, { wch: 18 }, { wch: 5 }, { wch: 24 }, { wch: 20 }];
+        window.XLSX.utils.book_append_sheet(wb, ws1, "Ozet_Tablolar");
+
+        // Sayfa 2: 12 Aylık Parça Kırılımı
+        const monthlyDetailRows = [["AY", "PARÇA ADI (MALZEME)", "ADET (PCS)", `TUTAR (${sym})`]];
+        analytics.monthlyCards.forEach(m => {
+          if (m.parts.length === 0) {
+            monthlyDetailRows.push([m.labelEN, "-", 0, 0]);
+          } else {
+            m.parts.forEach(p => {
+              monthlyDetailRows.push([m.labelEN, p.name, p.qty, Number(p.amount.toFixed(2))]);
+            });
+            monthlyDetailRows.push([`${m.labelEN} Toplam`, "", m.qty, Number(m.amount.toFixed(2))]);
+          }
+        });
+        const ws2 = window.XLSX.utils.aoa_to_sheet(monthlyDetailRows);
+        ws2['!cols'] = [{ wch: 18 }, { wch: 30 }, { wch: 14 }, { wch: 18 }];
+        window.XLSX.utils.book_append_sheet(wb, ws2, "Aylik_Urun_Analizi");
+
+        window.XLSX.writeFile(wb, `Satis_Analizi_${reportTitle.replace(/\s+/g, '_')}.xlsx`);
+      };
+
+      const handlePrintAnalytics = () => {
+        window.print();
+      };
+
+      return (
+        <div className="space-y-6 pb-10 sales-analytics-print-scope">
+          <style>{`
+            @media print {
+              @page { size: A4 landscape; margin: 5mm; }
+              aside, header, .no-print { display: none !important; }
+              main { padding: 0 !important; overflow: visible !important; background: #fff !important; }
+              .sales-analytics-print-scope { width: 100% !important; }
+            }
+          `}</style>
+
+          {/* ÜST FİLTRE VE KONTROL PANELİ */}
+          <div className="no-print bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div>
+                <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Müşteri / Firma Seçimi</label>
+                <select
+                  value={selectedCustomerId}
+                  onChange={e => { setSelectedCustomerId(e.target.value); setSelectedCurrency('ALL'); }}
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-blue-900 bg-blue-50/40 outline-none focus:ring-2 focus:ring-blue-500 min-w-[230px]"
+                >
+                  <option value="ALL">🏢 TÜM MÜŞTERİLER ({data.length} Sevkiyat)</option>
+                  {customerOptions.map(c => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.shipCount} Sevkiyat)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Yıl</label>
+                <select
+                  value={selectedYear}
+                  onChange={e => setSelectedYear(e.target.value)}
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-slate-800 bg-white outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="ALL">Tüm Yıllar</option>
+                  {availableYears.map(yr => (
+                    <option key={yr} value={String(yr)}>{yr}</option>
+                  ))}
+                </select>
+              </div>
+
+              {availableCurrencies.length > 1 && (
+                <div>
+                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Döviz Filtresi</label>
+                  <select
+                    value={selectedCurrency}
+                    onChange={e => setSelectedCurrency(e.target.value)}
+                    className="px-3 py-2 border border-amber-300 rounded-lg text-xs font-extrabold text-amber-900 bg-amber-50 outline-none"
+                  >
+                    <option value="ALL">Tümü ({availableCurrencies.join('/')})</option>
+                    {availableCurrencies.map(curr => (
+                      <option key={curr} value={curr}>{curr}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Parça Sıralaması</label>
+                <button
+                  type="button"
+                  onClick={() => setPartSortDir(d => d === 'asc' ? 'desc' : 'asc')}
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-bold bg-white hover:bg-slate-50 text-slate-700"
+                >
+                  {partSortDir === 'asc' ? '↑ Küçükten Büyüğe' : '↓ Büyükten Küçüğe'}
+                </button>
+              </div>
+
+              <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 bg-slate-100 px-3 py-2 rounded-lg border border-slate-200 cursor-pointer mt-4">
+                <input
+                  type="checkbox"
+                  checked={includeExtrasAndDuty}
+                  onChange={e => setIncludeExtrasAndDuty(e.target.checked)}
+                  className="accent-indigo-600 w-3.5 h-3.5"
+                />
+                Ek Maliyet & Duty Dahil
+              </label>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleExportExcel}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-colors"
+              >
+                <Download size={15} /> Excel İndir (.xlsx)
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintAnalytics}
+                className="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-colors"
+              >
+                <Printer size={15} /> Yazdır / PDF
+              </button>
+            </div>
+          </div>
+
+          {/* ÜST ÖZET KPI KARTLARI */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm border-l-4 border-l-blue-600">
+              <div className="text-[11px] font-bold text-slate-500 uppercase">Toplam Satış Tutarı</div>
+              <div className="text-xl font-black text-slate-900 mt-1">{fmtMoney(analytics.grandAmount)}</div>
+              <div className="text-[11px] text-blue-600 font-semibold mt-0.5">{analytics.activeMonths.length} Aktif Sevk Ayı</div>
+            </div>
+            <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm border-l-4 border-l-amber-500">
+              <div className="text-[11px] font-bold text-slate-500 uppercase">Toplam Sevk Adedi</div>
+              <div className="text-xl font-black text-slate-900 mt-1">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</div>
+              <div className="text-[11px] text-amber-700 font-semibold mt-0.5">{analytics.partsByQty.length} Farklı Kalem/Parça</div>
+            </div>
+            <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm border-l-4 border-l-emerald-600">
+              <div className="text-[11px] font-bold text-slate-500 uppercase">Toplam Fatura / Sevkiyat</div>
+              <div className="text-xl font-black text-slate-900 mt-1">{analytics.invoicesList.length} Adet Fatura</div>
+              <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
+                Ort: {analytics.invoicesList.length ? fmtMoney(analytics.grandAmount / analytics.invoicesList.length) : `0,00 ${sym}`} / Fatura
+              </div>
+            </div>
+            <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm border-l-4 border-l-indigo-600">
+              <div className="text-[11px] font-bold text-slate-500 uppercase">Toplam Net Tonaj</div>
+              <div className="text-xl font-black text-slate-900 mt-1">{analytics.grandNetKg.toLocaleString('tr-TR')} KG</div>
+              <div className="text-[11px] text-indigo-700 font-semibold mt-0.5">
+                {(analytics.grandNetKg / 1000).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Ton
+              </div>
+            </div>
+          </div>
+
+          {/* ========================================================================= */}
+          {/* BÖLÜM D: 12 AYLIK SEVK EDİLEN ÜRÜNLER TABLOSU (GÖRSEL 2 BİREBİR TASARIM) */}
+          {/* ========================================================================= */}
+          <div className="bg-white rounded-xl shadow-sm border border-slate-300 overflow-hidden">
+            <div className="bg-slate-50 border-b-2 border-sky-500 py-2.5 px-4 text-center font-black text-sm tracking-wide text-black uppercase">
+              {reportTitle}
+            </div>
+
+            <div className="p-4">
+              <div className="text-xs font-bold italic underline text-slate-800 mb-3">
+                * Monthly Shipped Products
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+                {analytics.monthlyCards.map((mCard) => {
+                  const headerBarPct = analytics.maxMonthQty > 0 ? Math.round((mCard.qty / analytics.maxMonthQty) * 100) : 0;
+
+                  return (
+                    <div key={mCard.monthIdx} className="flex flex-col">
+                      {/* Ay Başlığı ve Toplam Adet */}
+                      <div className="grid grid-cols-[1fr_95px] items-center mb-1 px-1">
+                        <div className="font-extrabold text-xs text-black flex items-center gap-1.5">
+                          <span className="text-[10px]">▪</span> {mCard.labelEN}
+                        </div>
+                        <div
+                          className="text-right font-extrabold text-xs text-black px-2 py-0.5 rounded-sm"
+                          style={{
+                            background: mCard.qty > 0
+                              ? `linear-gradient(90deg, #f5b942 0%, #f8d07a ${Math.max(35, headerBarPct)}%, #fef9ee 100%)`
+                              : 'linear-gradient(90deg, #f5b942 0%, #fef9ee 65%)'
+                          }}
+                        >
+                          {mCard.qty}.-Pcs
+                        </div>
+                      </div>
+
+                      {/* Ay İçindeki Parçalar Kutusu (Mavi Çerçeveli + Oransal Sarı Data Bar) */}
+                      <div className="border border-[#0099e6] min-h-[128px] bg-white flex-1">
+                        {mCard.parts.length > 0 ? (
+                          <table className="w-full text-[11.5px] border-collapse">
+                            <tbody>
+                              {mCard.parts.map((p, pIdx) => {
+                                const barWidth = Math.max(6, Math.round((p.qty / mCard.maxPartQty) * 68));
+                                return (
+                                  <tr key={pIdx} className="border-b border-slate-200 last:border-b-0">
+                                    <td className="py-1 px-2 text-black font-medium border-r border-slate-200 truncate max-w-[140px]" title={p.name}>
+                                      {p.name}
+                                    </td>
+                                    <td className="py-1 px-1.5 w-[98px] text-right font-semibold text-black relative overflow-hidden">
+                                      <span
+                                        className="absolute left-0.5 top-0.5 bottom-0.5 rounded-r-sm pointer-events-none"
+                                        style={{
+                                          width: `${barWidth}%`,
+                                          background: 'linear-gradient(90deg, #f5b027 0%, #fceabb 100%)'
+                                        }}
+                                      />
+                                      <span className="relative z-10">{p.qty}.-Pcs</span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        ) : (
+                          <div className="h-full min-h-[124px] flex items-center justify-center text-[11px] text-slate-300 italic">
+                            Sevkiyat Yok
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* AYLIK ADET VE TUTAR SÜTUN GRAFİKLERİ */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6 pt-4 border-t border-slate-200">
+                {/* Grafik 1: Monthly Shipment Quantities */}
+                <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
+                  <div className="text-xs font-bold italic underline text-slate-800 mb-4">
+                    * Monthly Shipment Quantities ({selectedYear})
+                  </div>
+                  <div className="h-48 flex items-end justify-between gap-2 pt-6 px-1 border-b border-slate-300">
+                    {analytics.monthlyCards.map(m => {
+                      const hPct = m.qty > 0 ? Math.max(6, Math.round((m.qty / analytics.maxMonthQty) * 100)) : 0;
+                      return (
+                        <div key={m.monthIdx} className="flex-1 flex flex-col items-center h-full justify-end group">
+                          <span className="text-[10px] font-extrabold text-slate-700 mb-1">
+                            {m.qty > 0 ? m.qty : ''}
+                          </span>
+                          <div
+                            className="w-full max-w-[30px] rounded-t transition-all bg-gradient-to-t from-amber-600 to-amber-400 shadow-sm group-hover:from-blue-700 group-hover:to-blue-500"
+                            style={{ height: `${hPct}%` }}
+                            title={`${m.labelEN}: ${m.qty}.-Pcs`}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="flex justify-between gap-2 px-1 mt-1.5">
+                    {analytics.monthlyCards.map(m => (
+                      <div key={m.monthIdx} className="flex-1 text-center text-[10px] font-bold text-slate-600">
+                        {m.labelTR}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Grafik 2: Monthly Shipping Amounts */}
+                <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
+                  <div className="text-xs font-bold italic underline text-slate-800 mb-4">
+                    * Monthly Shipping Amounts ({sym})
+                  </div>
+                  <div className="h-48 flex items-end justify-between gap-2 pt-6 px-1 border-b border-slate-300">
+                    {analytics.monthlyCards.map(m => {
+                      const hPct = m.amount > 0 ? Math.max(6, Math.round((m.amount / analytics.maxMonthAmount) * 100)) : 0;
+                      const shortAmt = m.amount >= 1000 ? `${Math.round(m.amount / 1000)}k` : (m.amount > 0 ? Math.round(m.amount) : '');
+                      return (
+                        <div key={m.monthIdx} className="flex-1 flex flex-col items-center h-full justify-end group">
+                          <span className="text-[9.5px] font-extrabold text-blue-900 mb-1">
+                            {shortAmt}
+                          </span>
+                          <div
+                            className="w-full max-w-[30px] rounded-t transition-all bg-gradient-to-t from-[#0047b3] to-sky-400 shadow-sm group-hover:from-emerald-700 group-hover:to-emerald-500"
+                            style={{ height: `${hPct}%` }}
+                            title={`${m.labelEN}: ${fmtMoney(m.amount)}`}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="flex justify-between gap-2 px-1 mt-1.5">
+                    {analytics.monthlyCards.map(m => (
+                      <div key={m.monthIdx} className="flex-1 text-center text-[10px] font-bold text-slate-600">
+                        {m.labelTR}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* ========================================================================= */}
+          {/* BÖLÜM A, B, C: YAN YANA DETAY ÖZET TABLOLARI (GÖRSEL 1 BİREBİR TASARIM) */}
+          {/* ========================================================================= */}
+          <div className="bg-white rounded-xl shadow-sm border border-slate-300 p-5 space-y-8">
+            
+            {/* A- AYLIK SATIŞ ADET VE TUTAR TOPLAMI */}
+            <div>
+              <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-2.5 flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-sky-500"></span>
+                a) Aylık Satış Adet ve Tutar Toplamı
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Sol: Aylık Adet */}
+                <table className="w-full text-xs border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-[#cceeff] text-black">
+                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">Ay (TARİH)</th>
+                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-44">Toplam</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.activeMonths.length > 0 ? analytics.activeMonths.map(m => (
+                      <tr key={m.monthIdx} className="hover:bg-slate-50">
+                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">{m.labelTR}</td>
+                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{m.qty.toLocaleString('tr-TR')}.-Pcs</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-[#cceeff] text-black font-extrabold">
+                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
+                      <td className="border border-slate-300 py-1.5 px-3 text-right">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</td>
+                    </tr>
+                  </tfoot>
+                </table>
+
+                {/* Sağ: Aylık Tutar */}
+                <table className="w-full text-xs border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-[#cceeff] text-black">
+                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">Ay (TARİH)</th>
+                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-48">Toplam</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.activeMonths.length > 0 ? analytics.activeMonths.map(m => (
+                      <tr key={m.monthIdx} className="hover:bg-slate-50">
+                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">{m.labelTR}</td>
+                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{fmtMoney(m.amount)}</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-[#cceeff] text-black font-extrabold">
+                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
+                      <td className="border border-slate-300 py-1.5 px-3 text-right">{fmtMoney(analytics.grandAmount)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+
+            {/* B- PARÇA (MALZEME) ADET VE TUTAR TOPLAMI */}
+            <div>
+              <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-2.5 flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-amber-500"></span>
+                b) Parça (Malzeme) Adet ve Tutar Toplamı
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+                {/* Sol: Parça Adet */}
+                <table className="w-full text-xs border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-[#cceeff] text-black">
+                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">Malzeme</th>
+                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-44">Toplam</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.partsByQty.length > 0 ? analytics.partsByQty.map((p, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50">
+                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">{p.name}</td>
+                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{p.qty.toLocaleString('tr-TR')}.-Pcs</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-[#cceeff] text-black font-extrabold">
+                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
+                      <td className="border border-slate-300 py-1.5 px-3 text-right">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</td>
+                    </tr>
+                  </tfoot>
+                </table>
+
+                {/* Sağ: Parça Tutar */}
+                <table className="w-full text-xs border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-[#cceeff] text-black">
+                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">Malzeme</th>
+                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-48">Toplam</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.partsByAmount.length > 0 ? analytics.partsByAmount.map((p, idx) => (
+                      <tr key={idx} className="hover:bg-slate-50">
+                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">{p.name}</td>
+                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{fmtMoney(p.amount)}</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-[#cceeff] text-black font-extrabold">
+                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
+                      <td className="border border-slate-300 py-1.5 px-3 text-right">{fmtMoney(analytics.grandAmount)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+
+            {/* C- FATURA BAZLI (FICHENO) TUTAR VE ADET TOPLAMI */}
+            <div>
+              <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-2.5 flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-indigo-600"></span>
+                c) Fatura Bazlı (`FICHENO`) Tutar ve Adet Toplamı
+              </h4>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+                {/* Sol: Fatura Tutar */}
+                <table className="w-full text-xs border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-[#cceeff] text-black">
+                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">FICHENO</th>
+                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-48">Toplam</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.invoicesList.length > 0 ? analytics.invoicesList.map(inv => (
+                      <tr key={inv.id} className="hover:bg-slate-50">
+                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">
+                          {inv.invoiceNumber}
+                          <span className="text-[10px] text-slate-400 ml-2">({inv.date})</span>
+                        </td>
+                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{fmtMoney(inv.amount)}</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-[#cceeff] text-black font-extrabold">
+                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
+                      <td className="border border-slate-300 py-1.5 px-3 text-right">{fmtMoney(analytics.grandAmount)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+
+                {/* Sağ: Fatura Adet */}
+                <table className="w-full text-xs border-collapse border border-slate-300">
+                  <thead>
+                    <tr className="bg-[#cceeff] text-black">
+                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">FICHENO</th>
+                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-44">Toplam</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.invoicesList.length > 0 ? analytics.invoicesList.map(inv => (
+                      <tr key={inv.id} className="hover:bg-slate-50">
+                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">
+                          {inv.invoiceNumber}
+                          {selectedCustomerId === 'ALL' && <span className="text-[10px] text-slate-400 ml-2">({inv.customerName})</span>}
+                        </td>
+                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{inv.qty.toLocaleString('tr-TR')} Adet</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-[#cceeff] text-black font-extrabold">
+                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
+                      <td className="border border-slate-300 py-1.5 px-3 text-right">{analytics.grandQty.toLocaleString('tr-TR')} Adet</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+
           </div>
         </div>
       );
