@@ -8430,7 +8430,7 @@
                               supDeclType === 'eu833' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-black'
                             }`}
                           >
-                            🇪🇺 AB 833/2014 Demir-Çelik Beyanı (Tek Sayfa)
+                            🇪🇺 AB 833/2014
                           </button>
                           <button
                             type="button"
@@ -8439,13 +8439,13 @@
                               supDeclType === 'anhangV' ? 'bg-[#0047b3] text-white shadow-sm' : 'text-slate-600 hover:text-black'
                             }`}
                           >
-                            📑 Anhang V (1/2006 Menşe &amp; Fatura Kalemli)
+                            📑 Anhang V
                           </button>
                         </div>
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-slate-600">Yetkili İsim(ler):</span>
+                        <span className="font-bold text-slate-600">Yetkili:</span>
                         <input
                           type="text"
                           value={supDeclSignatories}
@@ -8459,7 +8459,7 @@
                       {supDeclType === 'eu833' ? (
                         <>
                           <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
-                            <span className="font-bold text-slate-600 whitespace-nowrap">Sipariş / Fatura Satırı:</span>
+                            <span className="font-bold text-slate-600 whitespace-nowrap">Sipariş No:</span>
                             <input
                               type="text"
                               value={supDeclOrderLine}
@@ -8468,7 +8468,7 @@
                             />
                           </div>
                           <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
-                            <span className="font-bold text-slate-600 whitespace-nowrap">GTİP / Ek Açıklama:</span>
+                            <span className="font-bold text-slate-600 whitespace-nowrap">GTİP:</span>
                             <input
                               type="text"
                               value={supDeclHsNote}
