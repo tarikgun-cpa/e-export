@@ -1791,7 +1791,7 @@
     }
 
     // =========================================================================
-    // FİRMA BAZLI SATIŞ ANALİZİ, ÖZET TABLOLAR VE GRAFİKLER MODÜLÜ
+    // FİRMA BAZLI SATIŞ ANALİZİ, ÖZET TABLOLAR VE KURUMSAL A4 RAPOR MODÜLÜ
     // =========================================================================
     function SalesAnalyticsManager({ data = [], customers = [], exporter }) {
       const MONTHS_TR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
@@ -1827,7 +1827,6 @@
         return { year: now.getFullYear(), monthIdx: now.getMonth(), timestamp: now.getTime() };
       };
 
-      // Mevcut yılları tespit et
       const availableYears = useMemo(() => {
         const yrs = new Set();
         data.forEach(chk => yrs.add(parseDocDate(chk).year));
@@ -1835,7 +1834,6 @@
         return Array.from(yrs).sort((a, b) => b - a);
       }, [data]);
 
-      // Müşterileri sevkiyat sayısına göre hazırla
       const customerOptions = useMemo(() => {
         const counts = {};
         data.forEach(chk => {
@@ -1853,9 +1851,8 @@
       const [selectedYear, setSelectedYear] = useState(() => String(availableYears[0] || new Date().getFullYear()));
       const [selectedCurrency, setSelectedCurrency] = useState('ALL');
       const [includeExtrasAndDuty, setIncludeExtrasAndDuty] = useState(false);
-      const [partSortDir, setPartSortDir] = useState('asc'); // Görseldeki gibi küçükten büyüğe ('asc') veya büyükten küçüğe ('desc')
+      const [partSortDir, setPartSortDir] = useState('desc');
 
-      // Seçili müşterinin dövizlerini tespit et
       const availableCurrencies = useMemo(() => {
         const set = new Set();
         data.forEach(chk => {
@@ -1866,14 +1863,12 @@
         return Array.from(set);
       }, [data, selectedCustomerId, selectedYear]);
 
-      // Aktif para birimi sembolü
       const activeCurrency = useMemo(() => {
         if (selectedCurrency !== 'ALL') return selectedCurrency;
         if (availableCurrencies.length === 1) return availableCurrencies[0];
         return 'EUR';
       }, [selectedCurrency, availableCurrencies]);
 
-      // Tüm Analiz Hesaplamaları
       const analytics = useMemo(() => {
         const filteredChecklists = data.filter(chk => {
           if (selectedCustomerId !== 'ALL' && chk.customerId !== selectedCustomerId) return false;
@@ -1884,7 +1879,6 @@
           return true;
         });
 
-        // 12 Aylık Dizi
         const monthly = Array.from({ length: 12 }, (_, mIdx) => ({
           monthIdx: mIdx,
           labelTR: MONTHS_TR[mIdx],
@@ -1900,7 +1894,6 @@
         let grandAmount = 0;
         let grandNetKg = 0;
 
-        // Faturaları tarih ve fatura numarasına göre kronolojik sırala
         const sortedChecklists = [...filteredChecklists].sort((a, b) => {
           const dA = parseDocDate(a).timestamp;
           const dB = parseDocDate(b).timestamp;
@@ -1931,14 +1924,12 @@
             matSubtotal += t;
             grandNetKg += nKg;
 
-            // Aylık parça kırılımı
             if (q > 0 || t > 0) {
               const prevM = mBucket.partsMap.get(partKey) || { name: displayPartName, qty: 0, amount: 0 };
               prevM.qty += q;
               prevM.amount += t;
               mBucket.partsMap.set(partKey, prevM);
 
-              // Yıllık genel parça kırılımı
               const prevG = partsGlobalMap.get(partKey) || { name: displayPartName, qty: 0, amount: 0 };
               prevG.qty += q;
               prevG.amount += t;
@@ -1987,7 +1978,6 @@
           });
         });
 
-        // Her ayın içindeki parçaları alfabetik sırala ve max adedi bul
         const monthlyCards = monthly.map(m => {
           const partsArr = Array.from(m.partsMap.values()).sort((a, b) =>
             a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
@@ -2023,28 +2013,21 @@
       }, [data, selectedCustomerId, selectedYear, selectedCurrency, includeExtrasAndDuty, partSortDir, customers]);
 
       const selectedCustomerObj = customers.find(c => c.id === selectedCustomerId);
-      const reportTitle = `${selectedCustomerObj ? selectedCustomerObj.name.toLocaleUpperCase('tr-TR') : `${exporter?.name || ''} — TÜM FİRMALAR`} ${selectedYear === 'ALL' ? 'TÜM YILLAR' : selectedYear}`;
+      const reportTitle = `${selectedCustomerObj ? selectedCustomerObj.name.toLocaleUpperCase('tr-TR') : 'TÜM MÜŞTERİLER GENEL'} — ${selectedYear === 'ALL' ? 'TÜM YILLAR' : `${selectedYear} YILI`}`;
       const sym = getSymbol(activeCurrency);
-
+      const themeHex = exporter?.themeColor || '#a80000';
+      const todayTR = formatDateTR(new Date().toISOString().split('T')[0]);
       const fmtMoney = (n) => `${(n || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${sym}`;
 
-      // Tek Tıkla Çok Sayfalı Excel Raporu İndirme
       const handleExportExcel = () => {
-        if (!window.XLSX) {
-          alert("Excel modülü hazır değil.");
-          return;
-        }
+        if (!window.XLSX) return;
         const wb = window.XLSX.utils.book_new();
-
-        // Sayfa 1: Özet Tablolar (Görsel 1 Düzeni)
         const summaryRows = [
-          [reportTitle],
+          [`${exporter?.name || ''} - SATIŞ ANALİZ RAPORU (${reportTitle})`],
           [],
           ["AYLIK SATIŞ ADET VE TUTAR TOPLAMI"],
           ["Ay (TARİH)", "Toplam Adet (Pcs)", "", "Ay (TARİH)", `Toplam Tutar (${sym})`],
-          ...analytics.activeMonths.map(m => [
-            m.labelTR, `${m.qty}.-Pcs`, "", m.labelTR, Number(m.amount.toFixed(2))
-          ]),
+          ...analytics.activeMonths.map(m => [m.labelTR, `${m.qty}.-Pcs`, "", m.labelTR, Number(m.amount.toFixed(2))]),
           ["Genel Toplam", `${analytics.grandQty}.-Pcs`, "", "Genel Toplam", Number(analytics.grandAmount.toFixed(2))],
           [],
           ["PARÇA (MALZEME) ADET VE TUTAR TOPLAMI"],
@@ -2060,51 +2043,109 @@
           [],
           ["FATURA BAZLI TUTAR VE ADET TOPLAMI"],
           ["FICHENO (Fatura No)", `Toplam Tutar (${sym})`, "", "FICHENO (Fatura No)", "Toplam Adet"],
-          ...analytics.invoicesList.map(inv => [
-            inv.invoiceNumber, Number(inv.amount.toFixed(2)), "", inv.invoiceNumber, `${inv.qty} Adet`
-          ]),
+          ...analytics.invoicesList.map(inv => [inv.invoiceNumber, Number(inv.amount.toFixed(2)), "", inv.invoiceNumber, `${inv.qty} Adet`]),
           ["Genel Toplam", Number(analytics.grandAmount.toFixed(2)), "", "Genel Toplam", `${analytics.grandQty} Adet`]
         ];
-
         const ws1 = window.XLSX.utils.aoa_to_sheet(summaryRows);
-        ws1['!cols'] = [{ wch: 24 }, { wch: 18 }, { wch: 5 }, { wch: 24 }, { wch: 20 }];
+        ws1['!cols'] = [{ wch: 25 }, { wch: 18 }, { wch: 4 }, { wch: 25 }, { wch: 20 }];
         window.XLSX.utils.book_append_sheet(wb, ws1, "Ozet_Tablolar");
 
-        // Sayfa 2: 12 Aylık Parça Kırılımı
         const monthlyDetailRows = [["AY", "PARÇA ADI (MALZEME)", "ADET (PCS)", `TUTAR (${sym})`]];
         analytics.monthlyCards.forEach(m => {
-          if (m.parts.length === 0) {
-            monthlyDetailRows.push([m.labelEN, "-", 0, 0]);
-          } else {
-            m.parts.forEach(p => {
-              monthlyDetailRows.push([m.labelEN, p.name, p.qty, Number(p.amount.toFixed(2))]);
-            });
+          if (m.parts.length === 0) monthlyDetailRows.push([m.labelEN, "-", 0, 0]);
+          else {
+            m.parts.forEach(p => monthlyDetailRows.push([m.labelEN, p.name, p.qty, Number(p.amount.toFixed(2))]));
             monthlyDetailRows.push([`${m.labelEN} Toplam`, "", m.qty, Number(m.amount.toFixed(2))]);
           }
         });
         const ws2 = window.XLSX.utils.aoa_to_sheet(monthlyDetailRows);
         ws2['!cols'] = [{ wch: 18 }, { wch: 30 }, { wch: 14 }, { wch: 18 }];
         window.XLSX.utils.book_append_sheet(wb, ws2, "Aylik_Urun_Analizi");
-
         window.XLSX.writeFile(wb, `Satis_Analizi_${reportTitle.replace(/\s+/g, '_')}.xlsx`);
       };
 
-      const handlePrintAnalytics = () => {
-        window.print();
-      };
+      // Kurumsal Rapor Anteti (Hem Ekran Hem A4 Baskı Sayfaları İçin)
+      const ReportCorporateHeader = ({ pageLabel }) => (
+        <div className="flex justify-between items-center border-b-2 pb-2.5 mb-3" style={{ borderColor: themeHex }}>
+          <div className="flex items-center gap-3.5">
+            {exporter?.logo && (
+              <img src={exporter.logo} alt="Logo" className="h-12 max-w-[165px] object-contain" />
+            )}
+            <div className="border-l border-slate-300 pl-3">
+              <div className="text-sm font-black text-slate-900 uppercase tracking-tight">{exporter?.name}</div>
+              <div className="text-[9.5px] text-slate-600">{exporter?.address}</div>
+              <div className="text-[9px] text-slate-500 font-semibold">
+                VAT: {exporter?.vatNo || '-'} {exporter?.eoriNumber ? `| EORI: ${exporter.eoriNumber}` : ''}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            {selectedCustomerObj?.logo && (
+              <img src={selectedCustomerObj.logo} alt="Customer Logo" className="h-10 max-w-[120px] object-contain border border-slate-200 rounded p-1 bg-white" />
+            )}
+            <div className="text-right">
+              <div
+                className="inline-block text-white px-3.5 py-1 rounded-md text-[11px] font-black uppercase tracking-wider shadow-sm"
+                style={{ backgroundColor: themeHex }}
+              >
+                İHRACAT SATIŞ ANALİZ RAPORU
+              </div>
+              <div className="text-[11px] font-extrabold text-[#0047b3] mt-1 uppercase">{reportTitle}</div>
+              <div className="text-[9px] text-slate-500 font-bold">
+                Rapor Tarihi: {todayTR} {pageLabel ? `• ${pageLabel}` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+
+      // Kurumsal Rapor Alt Bilgisi
+      const ReportCorporateFooter = ({ pageText }) => (
+        <div className="mt-auto pt-2 border-t border-slate-300 flex justify-between items-center text-[8.5px] text-slate-600 font-bold">
+          <span>{exporter?.name} — Kurumsal İhracat Yönetim & Analiz Sistemi</span>
+          <span>{reportTitle}</span>
+          <span>{pageText}</span>
+        </div>
+      );
 
       return (
-        <div className="space-y-6 pb-10 sales-analytics-print-scope">
+        <div className="exporter-theme-scope space-y-5 pb-10">
+          <ExporterThemeStyle color={themeHex} />
+
+          {/* YAZDIRMA SIRASINDA ANA UYGULAMAYI GİZLEYİP 2 TAM SAYFA A4 YATAY KURUMSAL RAPOR BASAN CSS */}
           <style>{`
+            .analytics-print-portal { display: none; }
             @media print {
-              @page { size: A4 landscape; margin: 5mm; }
-              aside, header, .no-print { display: none !important; }
-              main { padding: 0 !important; overflow: visible !important; background: #fff !important; }
-              .sales-analytics-print-scope { width: 100% !important; }
+              @page { size: A4 landscape !important; margin: 5mm !important; }
+              #root { display: none !important; }
+              .analytics-print-portal {
+                display: block !important;
+                width: 100% !important;
+                background: #ffffff !important;
+                color: #000000 !important;
+              }
+              .analytics-print-sheet {
+                width: 286mm !important;
+                max-width: 286mm !important;
+                min-height: 196mm !important;
+                margin: 0 auto !important;
+                padding: 4mm 5mm !important;
+                box-sizing: border-box !important;
+                page-break-after: always;
+                page-break-inside: avoid;
+                display: flex !important;
+                flex-direction: column !important;
+                justify-content: space-between !important;
+                background: #ffffff !important;
+              }
+              .analytics-print-sheet:last-child {
+                page-break-after: auto;
+              }
             }
           `}</style>
 
-          {/* ÜST FİLTRE VE KONTROL PANELİ */}
+          {/* EKRAN ÜST FİLTRE VE AKSİYON PANELİ */}
           <div className="no-print bg-white rounded-xl shadow-sm border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <div>
@@ -2112,7 +2153,7 @@
                 <select
                   value={selectedCustomerId}
                   onChange={e => { setSelectedCustomerId(e.target.value); setSelectedCurrency('ALL'); }}
-                  className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-blue-900 bg-blue-50/40 outline-none focus:ring-2 focus:ring-blue-500 min-w-[230px]"
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-blue-900 bg-blue-50/50 outline-none focus:ring-2 focus:ring-blue-500 min-w-[240px]"
                 >
                   <option value="ALL">🏢 TÜM MÜŞTERİLER ({data.length} Sevkiyat)</option>
                   {customerOptions.map(c => (
@@ -2124,11 +2165,11 @@
               </div>
 
               <div>
-                <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Yıl</label>
+                <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Analiz Yılı</label>
                 <select
                   value={selectedYear}
                   onChange={e => setSelectedYear(e.target.value)}
-                  className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-slate-800 bg-white outline-none focus:ring-2 focus:ring-blue-500"
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-slate-800 bg-white outline-none"
                 >
                   <option value="ALL">Tüm Yıllar</option>
                   {availableYears.map(yr => (
@@ -2139,7 +2180,7 @@
 
               {availableCurrencies.length > 1 && (
                 <div>
-                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Döviz Filtresi</label>
+                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Döviz</label>
                   <select
                     value={selectedCurrency}
                     onChange={e => setSelectedCurrency(e.target.value)}
@@ -2185,388 +2226,499 @@
               </button>
               <button
                 type="button"
-                onClick={handlePrintAnalytics}
-                className="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-sm transition-colors"
+                onClick={() => window.print()}
+                className="bg-[#a80000] hover:opacity-95 text-white px-4 py-2 rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-opacity"
               >
-                <Printer size={15} /> Yazdır / PDF
+                <Printer size={15} /> Kurumsal Rapor Yazdır (A4 Yatay)
               </button>
             </div>
           </div>
 
-          {/* ÜST ÖZET KPI KARTLARI */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm border-l-4 border-l-blue-600">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Toplam Satış Tutarı</div>
-              <div className="text-xl font-black text-slate-900 mt-1">{fmtMoney(analytics.grandAmount)}</div>
-              <div className="text-[11px] text-blue-600 font-semibold mt-0.5">{analytics.activeMonths.length} Aktif Sevk Ayı</div>
-            </div>
-            <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm border-l-4 border-l-amber-500">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Toplam Sevk Adedi</div>
-              <div className="text-xl font-black text-slate-900 mt-1">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</div>
-              <div className="text-[11px] text-amber-700 font-semibold mt-0.5">{analytics.partsByQty.length} Farklı Kalem/Parça</div>
-            </div>
-            <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm border-l-4 border-l-emerald-600">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Toplam Fatura / Sevkiyat</div>
-              <div className="text-xl font-black text-slate-900 mt-1">{analytics.invoicesList.length} Adet Fatura</div>
-              <div className="text-[11px] text-emerald-700 font-semibold mt-0.5">
-                Ort: {analytics.invoicesList.length ? fmtMoney(analytics.grandAmount / analytics.invoicesList.length) : `0,00 ${sym}`} / Fatura
+          {/* EKRAN KURUMSAL DASHBOARD GÖRÜNÜMÜ */}
+          <div className="bg-white rounded-xl shadow-sm border border-slate-300 p-5 space-y-6">
+            <ReportCorporateHeader />
+
+            {/* 4'LÜ KPI KARTLARI */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 border-l-4 border-l-[#a80000]">
+                <div className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Toplam İhracat Cirosu</div>
+                <div className="text-xl font-black text-slate-900 mt-0.5">{fmtMoney(analytics.grandAmount)}</div>
+                <div className="text-[10.5px] text-[#a80000] font-bold mt-0.5">{analytics.activeMonths.length} Aktif Sevk Ayı</div>
+              </div>
+              <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 border-l-4 border-l-[#0047b3]">
+                <div className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Toplam Sevk Adedi</div>
+                <div className="text-xl font-black text-slate-900 mt-0.5">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</div>
+                <div className="text-[10.5px] text-[#0047b3] font-bold mt-0.5">{analytics.partsByQty.length} Farklı Parça Tipi</div>
+              </div>
+              <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 border-l-4 border-l-emerald-600">
+                <div className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Toplam Fatura / Sevkiyat</div>
+                <div className="text-xl font-black text-slate-900 mt-0.5">{analytics.invoicesList.length} Adet Fatura</div>
+                <div className="text-[10.5px] text-emerald-700 font-bold mt-0.5">
+                  Ort: {analytics.invoicesList.length ? fmtMoney(analytics.grandAmount / analytics.invoicesList.length) : `0,00 ${sym}`} / Sevk
+                </div>
+              </div>
+              <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 border-l-4 border-l-amber-500">
+                <div className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">Toplam Net Tonaj</div>
+                <div className="text-xl font-black text-slate-900 mt-0.5">{analytics.grandNetKg.toLocaleString('tr-TR')} KG</div>
+                <div className="text-[10.5px] text-amber-700 font-bold mt-0.5">
+                  {(analytics.grandNetKg / 1000).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Ton Net Ağırlık
+                </div>
               </div>
             </div>
-            <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-sm border-l-4 border-l-indigo-600">
-              <div className="text-[11px] font-bold text-slate-500 uppercase">Toplam Net Tonaj</div>
-              <div className="text-xl font-black text-slate-900 mt-1">{analytics.grandNetKg.toLocaleString('tr-TR')} KG</div>
-              <div className="text-[11px] text-indigo-700 font-semibold mt-0.5">
-                {(analytics.grandNetKg / 1000).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Ton
+
+            {/* 12 AYLIK SEVK EDİLEN ÜRÜNLER KARTLARI */}
+            <div>
+              <div className="bg-[#a80000] text-white px-3.5 py-1.5 rounded-t-lg font-extrabold text-xs uppercase tracking-wider flex justify-between items-center">
+                <span>AYLIK SEVK EDİLEN ÜRÜN DAĞILIMI (MONTHLY SHIPPED PRODUCTS)</span>
+                <span>{selectedYear === 'ALL' ? 'TÜM YILLAR' : selectedYear}</span>
               </div>
-            </div>
-          </div>
-
-          {/* ========================================================================= */}
-          {/* BÖLÜM D: 12 AYLIK SEVK EDİLEN ÜRÜNLER TABLOSU (GÖRSEL 2 BİREBİR TASARIM) */}
-          {/* ========================================================================= */}
-          <div className="bg-white rounded-xl shadow-sm border border-slate-300 overflow-hidden">
-            <div className="bg-slate-50 border-b-2 border-sky-500 py-2.5 px-4 text-center font-black text-sm tracking-wide text-black uppercase">
-              {reportTitle}
-            </div>
-
-            <div className="p-4">
-              <div className="text-xs font-bold italic underline text-slate-800 mb-3">
-                * Monthly Shipped Products
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-                {analytics.monthlyCards.map((mCard) => {
-                  const headerBarPct = analytics.maxMonthQty > 0 ? Math.round((mCard.qty / analytics.maxMonthQty) * 100) : 0;
-
-                  return (
-                    <div key={mCard.monthIdx} className="flex flex-col">
-                      {/* Ay Başlığı ve Toplam Adet */}
-                      <div className="grid grid-cols-[1fr_95px] items-center mb-1 px-1">
-                        <div className="font-extrabold text-xs text-black flex items-center gap-1.5">
-                          <span className="text-[10px]">▪</span> {mCard.labelEN}
-                        </div>
-                        <div
-                          className="text-right font-extrabold text-xs text-black px-2 py-0.5 rounded-sm"
-                          style={{
-                            background: mCard.qty > 0
-                              ? `linear-gradient(90deg, #f5b942 0%, #f8d07a ${Math.max(35, headerBarPct)}%, #fef9ee 100%)`
-                              : 'linear-gradient(90deg, #f5b942 0%, #fef9ee 65%)'
-                          }}
-                        >
-                          {mCard.qty}.-Pcs
-                        </div>
-                      </div>
-
-                      {/* Ay İçindeki Parçalar Kutusu (Mavi Çerçeveli + Oransal Sarı Data Bar) */}
-                      <div className="border border-[#0099e6] min-h-[128px] bg-white flex-1">
-                        {mCard.parts.length > 0 ? (
-                          <table className="w-full text-[11.5px] border-collapse">
-                            <tbody>
-                              {mCard.parts.map((p, pIdx) => {
-                                const barWidth = Math.max(6, Math.round((p.qty / mCard.maxPartQty) * 68));
-                                return (
-                                  <tr key={pIdx} className="border-b border-slate-200 last:border-b-0">
-                                    <td className="py-1 px-2 text-black font-medium border-r border-slate-200 truncate max-w-[140px]" title={p.name}>
-                                      {p.name}
-                                    </td>
-                                    <td className="py-1 px-1.5 w-[98px] text-right font-semibold text-black relative overflow-hidden">
-                                      <span
-                                        className="absolute left-0.5 top-0.5 bottom-0.5 rounded-r-sm pointer-events-none"
-                                        style={{
-                                          width: `${barWidth}%`,
-                                          background: 'linear-gradient(90deg, #f5b027 0%, #fceabb 100%)'
-                                        }}
-                                      />
-                                      <span className="relative z-10">{p.qty}.-Pcs</span>
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        ) : (
-                          <div className="h-full min-h-[124px] flex items-center justify-center text-[11px] text-slate-300 italic">
-                            Sevkiyat Yok
+              <div className="border border-t-0 border-slate-300 rounded-b-xl p-4 bg-slate-50/40">
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                  {analytics.monthlyCards.map(mCard => {
+                    const headerBarPct = analytics.maxMonthQty > 0 ? Math.round((mCard.qty / analytics.maxMonthQty) * 100) : 0;
+                    return (
+                      <div key={mCard.monthIdx} className="bg-white border border-slate-300 rounded-lg overflow-hidden flex flex-col shadow-sm">
+                        <div className="grid grid-cols-[1fr_88px] items-center bg-slate-100 border-b border-slate-300 px-2.5 py-1">
+                          <div className="font-black text-xs text-slate-900 flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#0047b3]"></span>
+                            {mCard.labelEN}
                           </div>
-                        )}
+                          <div
+                            className="text-right font-black text-[11px] text-black px-1.5 py-0.5 rounded"
+                            style={{
+                              background: mCard.qty > 0
+                                ? `linear-gradient(90deg, #f5b942 0%, #fceabb ${Math.max(40, headerBarPct)}%, #ffffff 100%)`
+                                : '#e2e8f0'
+                            }}
+                          >
+                            {mCard.qty}.-Pcs
+                          </div>
+                        </div>
+                        <div className="min-h-[116px] flex-1">
+                          {mCard.parts.length > 0 ? (
+                            <table className="w-full text-[11px] border-collapse">
+                              <tbody>
+                                {mCard.parts.map((p, pIdx) => {
+                                  const barW = Math.max(8, Math.round((p.qty / mCard.maxPartQty) * 65));
+                                  return (
+                                    <tr key={pIdx} className="border-b border-slate-100 last:border-b-0">
+                                      <td className="py-1 px-2 text-slate-900 font-semibold border-r border-slate-100 truncate max-w-[135px]" title={p.name}>
+                                        {p.name}
+                                      </td>
+                                      <td className="py-1 px-2 w-[88px] text-right font-extrabold text-black relative">
+                                        <span
+                                          className="absolute left-0.5 top-0.5 bottom-0.5 rounded-r pointer-events-none"
+                                          style={{ width: `${barW}%`, background: 'linear-gradient(90deg, #f5b027 0%, #fef3c7 100%)' }}
+                                        />
+                                        <span className="relative z-10">{p.qty}.-Pcs</span>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          ) : (
+                            <div className="h-full min-h-[112px] flex items-center justify-center text-[10.5px] text-slate-300 italic">
+                              Sevkiyat Yok
+                            </div>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
+            </div>
 
-              {/* AYLIK ADET VE TUTAR SÜTUN GRAFİKLERİ */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6 pt-4 border-t border-slate-200">
-                {/* Grafik 1: Monthly Shipment Quantities */}
-                <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
-                  <div className="text-xs font-bold italic underline text-slate-800 mb-4">
-                    * Monthly Shipment Quantities ({selectedYear})
-                  </div>
-                  <div className="h-48 flex items-end justify-between gap-2 pt-6 px-1 border-b border-slate-300">
+            {/* AYLIK ADET VE CİRO SÜTUN GRAFİKLERİ */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="border border-slate-300 rounded-xl overflow-hidden bg-white">
+                <div className="bg-[#0047b3] text-white px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider">
+                  AYLIK SEVKİYAT ADET GRAFİĞİ (MONTHLY SHIPMENT QUANTITIES)
+                </div>
+                <div className="p-4">
+                  <div className="h-44 flex items-end justify-between gap-2 pt-6 px-1 border-b border-slate-300">
                     {analytics.monthlyCards.map(m => {
                       const hPct = m.qty > 0 ? Math.max(6, Math.round((m.qty / analytics.maxMonthQty) * 100)) : 0;
                       return (
-                        <div key={m.monthIdx} className="flex-1 flex flex-col items-center h-full justify-end group">
-                          <span className="text-[10px] font-extrabold text-slate-700 mb-1">
-                            {m.qty > 0 ? m.qty : ''}
-                          </span>
-                          <div
-                            className="w-full max-w-[30px] rounded-t transition-all bg-gradient-to-t from-amber-600 to-amber-400 shadow-sm group-hover:from-blue-700 group-hover:to-blue-500"
-                            style={{ height: `${hPct}%` }}
-                            title={`${m.labelEN}: ${m.qty}.-Pcs`}
-                          />
+                        <div key={m.monthIdx} className="flex-1 flex flex-col items-center h-full justify-end">
+                          <span className="text-[10px] font-extrabold text-slate-800 mb-1">{m.qty > 0 ? m.qty : ''}</span>
+                          <div className="w-full max-w-[28px] rounded-t bg-gradient-to-t from-amber-600 to-amber-400" style={{ height: `${hPct}%` }} />
                         </div>
                       );
                     })}
                   </div>
                   <div className="flex justify-between gap-2 px-1 mt-1.5">
                     {analytics.monthlyCards.map(m => (
-                      <div key={m.monthIdx} className="flex-1 text-center text-[10px] font-bold text-slate-600">
-                        {m.labelTR}
-                      </div>
+                      <div key={m.monthIdx} className="flex-1 text-center text-[10px] font-bold text-slate-600">{m.labelTR}</div>
                     ))}
                   </div>
                 </div>
+              </div>
 
-                {/* Grafik 2: Monthly Shipping Amounts */}
-                <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/50">
-                  <div className="text-xs font-bold italic underline text-slate-800 mb-4">
-                    * Monthly Shipping Amounts ({sym})
-                  </div>
-                  <div className="h-48 flex items-end justify-between gap-2 pt-6 px-1 border-b border-slate-300">
+              <div className="border border-slate-300 rounded-xl overflow-hidden bg-white">
+                <div className="bg-[#a80000] text-white px-3.5 py-1.5 text-[11px] font-extrabold uppercase tracking-wider">
+                  AYLIK SEVKİYAT TUTAR GRAFİĞİ (MONTHLY SHIPPING AMOUNTS — {sym})
+                </div>
+                <div className="p-4">
+                  <div className="h-44 flex items-end justify-between gap-2 pt-6 px-1 border-b border-slate-300">
                     {analytics.monthlyCards.map(m => {
                       const hPct = m.amount > 0 ? Math.max(6, Math.round((m.amount / analytics.maxMonthAmount) * 100)) : 0;
                       const shortAmt = m.amount >= 1000 ? `${Math.round(m.amount / 1000)}k` : (m.amount > 0 ? Math.round(m.amount) : '');
                       return (
-                        <div key={m.monthIdx} className="flex-1 flex flex-col items-center h-full justify-end group">
-                          <span className="text-[9.5px] font-extrabold text-blue-900 mb-1">
-                            {shortAmt}
-                          </span>
-                          <div
-                            className="w-full max-w-[30px] rounded-t transition-all bg-gradient-to-t from-[#0047b3] to-sky-400 shadow-sm group-hover:from-emerald-700 group-hover:to-emerald-500"
-                            style={{ height: `${hPct}%` }}
-                            title={`${m.labelEN}: ${fmtMoney(m.amount)}`}
-                          />
+                        <div key={m.monthIdx} className="flex-1 flex flex-col items-center h-full justify-end">
+                          <span className="text-[9.5px] font-extrabold text-[#0047b3] mb-1">{shortAmt}</span>
+                          <div className="w-full max-w-[28px] rounded-t bg-gradient-to-t from-[#0047b3] to-sky-400" style={{ height: `${hPct}%` }} />
                         </div>
                       );
                     })}
                   </div>
                   <div className="flex justify-between gap-2 px-1 mt-1.5">
                     {analytics.monthlyCards.map(m => (
-                      <div key={m.monthIdx} className="flex-1 text-center text-[10px] font-bold text-slate-600">
-                        {m.labelTR}
-                      </div>
+                      <div key={m.monthIdx} className="flex-1 text-center text-[10px] font-bold text-slate-600">{m.labelTR}</div>
                     ))}
                   </div>
                 </div>
               </div>
             </div>
+
+            {/* A, B, C DETAY ÖZET TABLOLARI */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 pt-2">
+              {/* Tablo A: Aylık Özet */}
+              <div className="border border-slate-300 rounded-xl overflow-hidden bg-white flex flex-col">
+                <div className="bg-[#a80000] text-white px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider">
+                  A) AYLIK ADET VE TUTAR ÖZETİ
+                </div>
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#eef2f7] text-slate-800 border-b border-slate-300 font-extrabold">
+                      <th className="py-1.5 px-2.5 text-left border-r border-slate-300">Ay</th>
+                      <th className="py-1.5 px-2 text-right border-r border-slate-300">Adet</th>
+                      <th className="py-1.5 px-2.5 text-right">Tutar</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.activeMonths.length > 0 ? analytics.activeMonths.map((m, i) => (
+                      <tr key={m.monthIdx} className={`${i % 2 === 1 ? 'bg-[#f8fafc]' : 'bg-white'} border-b border-slate-200`}>
+                        <td className="py-1 px-2.5 font-bold text-black border-r border-slate-200">{m.labelTR}</td>
+                        <td className="py-1 px-2 text-right font-semibold border-r border-slate-200">{m.qty.toLocaleString('tr-TR')}.-Pcs</td>
+                        <td className="py-1 px-2.5 text-right font-extrabold text-[#003d99] whitespace-nowrap">{fmtMoney(m.amount)}</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={3} className="p-4 text-center text-slate-400">Veri yok</td></tr>
+                    )}
+                  </tbody>
+                  <tfoot className="mt-auto">
+                    <tr className="bg-slate-900 text-white font-extrabold">
+                      <td className="py-2 px-2.5">TOPLAM</td>
+                      <td className="py-2 px-2 text-right text-amber-300 whitespace-nowrap">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</td>
+                      <td className="py-2 px-2.5 text-right text-emerald-300 whitespace-nowrap">{fmtMoney(analytics.grandAmount)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {/* Tablo B: Parça (Malzeme) Özeti */}
+              <div className="border border-slate-300 rounded-xl overflow-hidden bg-white flex flex-col">
+                <div className="bg-[#0047b3] text-white px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider">
+                  B) PARÇA (MALZEME) SATIŞ ÖZETİ
+                </div>
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#eef2f7] text-slate-800 border-b border-slate-300 font-extrabold">
+                      <th className="py-1.5 px-2.5 text-left border-r border-slate-300">Malzeme Adı</th>
+                      <th className="py-1.5 px-2 text-right border-r border-slate-300">Adet</th>
+                      <th className="py-1.5 px-2.5 text-right">Tutar</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.partsByAmount.length > 0 ? analytics.partsByAmount.map((p, i) => (
+                      <tr key={i} className={`${i % 2 === 1 ? 'bg-[#f8fafc]' : 'bg-white'} border-b border-slate-200`}>
+                        <td className="py-1 px-2.5 font-bold text-black border-r border-slate-200 truncate max-w-[140px]" title={p.name}>{p.name}</td>
+                        <td className="py-1 px-2 text-right font-semibold border-r border-slate-200 whitespace-nowrap">{p.qty.toLocaleString('tr-TR')}.-Pcs</td>
+                        <td className="py-1 px-2.5 text-right font-extrabold text-[#a80000] whitespace-nowrap">{fmtMoney(p.amount)}</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={3} className="p-4 text-center text-slate-400">Veri yok</td></tr>
+                    )}
+                  </tbody>
+                  <tfoot className="mt-auto">
+                    <tr className="bg-slate-900 text-white font-extrabold">
+                      <td className="py-2 px-2.5">TOPLAM</td>
+                      <td className="py-2 px-2 text-right text-amber-300 whitespace-nowrap">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</td>
+                      <td className="py-2 px-2.5 text-right text-emerald-300 whitespace-nowrap">{fmtMoney(analytics.grandAmount)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+
+              {/* Tablo C: Fatura (FICHENO) Özeti */}
+              <div className="border border-slate-300 rounded-xl overflow-hidden bg-white flex flex-col">
+                <div className="bg-slate-800 text-white px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider">
+                  C) FATURA BAZLI (`FICHENO`) ÖZET
+                </div>
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#eef2f7] text-slate-800 border-b border-slate-300 font-extrabold">
+                      <th className="py-1.5 px-2.5 text-left border-r border-slate-300">Fatura No / Tarih</th>
+                      <th className="py-1.5 px-2 text-right border-r border-slate-300">Adet</th>
+                      <th className="py-1.5 px-2.5 text-right">Tutar</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analytics.invoicesList.length > 0 ? analytics.invoicesList.map((inv, i) => (
+                      <tr key={inv.id} className={`${i % 2 === 1 ? 'bg-[#f8fafc]' : 'bg-white'} border-b border-slate-200`}>
+                        <td className="py-1 px-2.5 font-bold text-[#0047b3] border-r border-slate-200 whitespace-nowrap">
+                          {inv.invoiceNumber} <span className="text-[9.5px] text-slate-400 font-normal">({inv.date})</span>
+                        </td>
+                        <td className="py-1 px-2 text-right font-semibold border-r border-slate-200 whitespace-nowrap">{inv.qty} Ad</td>
+                        <td className="py-1 px-2.5 text-right font-extrabold text-black whitespace-nowrap">{fmtMoney(inv.amount)}</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={3} className="p-4 text-center text-slate-400">Veri yok</td></tr>
+                    )}
+                  </tbody>
+                  <tfoot className="mt-auto">
+                    <tr className="bg-slate-900 text-white font-extrabold">
+                      <td className="py-2 px-2.5">TOPLAM ({analytics.invoicesList.length} Fatura)</td>
+                      <td className="py-2 px-2 text-right text-amber-300 whitespace-nowrap">{analytics.grandQty.toLocaleString('tr-TR')} Ad</td>
+                      <td className="py-2 px-2.5 text-right text-emerald-300 whitespace-nowrap">{fmtMoney(analytics.grandAmount)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
           </div>
 
           {/* ========================================================================= */}
-          {/* BÖLÜM A, B, C: YAN YANA DETAY ÖZET TABLOLARI (GÖRSEL 1 BİREBİR TASARIM) */}
+          {/* YAZDIRMA PORTALI (KESİLMEYEN 2 SAYFA KURUMSAL A4 YATAY YÖNETİM RAPORU)     */}
           {/* ========================================================================= */}
-          <div className="bg-white rounded-xl shadow-sm border border-slate-300 p-5 space-y-8">
-            
-            {/* A- AYLIK SATIŞ ADET VE TUTAR TOPLAMI */}
-            <div>
-              <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-2.5 flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-sky-500"></span>
-                a) Aylık Satış Adet ve Tutar Toplamı
-              </h4>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                {/* Sol: Aylık Adet */}
-                <table className="w-full text-xs border-collapse border border-slate-300">
-                  <thead>
-                    <tr className="bg-[#cceeff] text-black">
-                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">Ay (TARİH)</th>
-                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-44">Toplam</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {analytics.activeMonths.length > 0 ? analytics.activeMonths.map(m => (
-                      <tr key={m.monthIdx} className="hover:bg-slate-50">
-                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">{m.labelTR}</td>
-                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{m.qty.toLocaleString('tr-TR')}.-Pcs</td>
-                      </tr>
-                    )) : (
-                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
-                    )}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-[#cceeff] text-black font-extrabold">
-                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
-                      <td className="border border-slate-300 py-1.5 px-3 text-right">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</td>
-                    </tr>
-                  </tfoot>
-                </table>
+          {ReactDOM.createPortal(
+            <div className="analytics-print-portal exporter-theme-scope font-sans">
+              <ExporterThemeStyle color={themeHex} />
 
-                {/* Sağ: Aylık Tutar */}
-                <table className="w-full text-xs border-collapse border border-slate-300">
-                  <thead>
-                    <tr className="bg-[#cceeff] text-black">
-                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">Ay (TARİH)</th>
-                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-48">Toplam</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {analytics.activeMonths.length > 0 ? analytics.activeMonths.map(m => (
-                      <tr key={m.monthIdx} className="hover:bg-slate-50">
-                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">{m.labelTR}</td>
-                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{fmtMoney(m.amount)}</td>
-                      </tr>
-                    )) : (
-                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
-                    )}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-[#cceeff] text-black font-extrabold">
-                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
-                      <td className="border border-slate-300 py-1.5 px-3 text-right">{fmtMoney(analytics.grandAmount)}</td>
-                    </tr>
-                  </tfoot>
-                </table>
+              {/* BASKI SAYFA 1: KPI + 12 AYLIK ÜRÜN KARTLARI + GRAFİKLER */}
+              <div className="analytics-print-sheet">
+                <div>
+                  <ReportCorporateHeader pageLabel="Sayfa 1 / 2" />
+
+                  <div className="grid grid-cols-4 gap-3 mb-2.5">
+                    <div className="border border-slate-300 rounded-lg py-1.5 px-3 bg-slate-50 border-l-4 border-l-[#a80000]">
+                      <div className="text-[8.5px] font-extrabold text-slate-500 uppercase">Toplam Ciro</div>
+                      <div className="text-sm font-black text-black">{fmtMoney(analytics.grandAmount)}</div>
+                    </div>
+                    <div className="border border-slate-300 rounded-lg py-1.5 px-3 bg-slate-50 border-l-4 border-l-[#0047b3]">
+                      <div className="text-[8.5px] font-extrabold text-slate-500 uppercase">Toplam Sevk Adedi</div>
+                      <div className="text-sm font-black text-black">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</div>
+                    </div>
+                    <div className="border border-slate-300 rounded-lg py-1.5 px-3 bg-slate-50 border-l-4 border-l-emerald-600">
+                      <div className="text-[8.5px] font-extrabold text-slate-500 uppercase">Sevkiyat / Fatura</div>
+                      <div className="text-sm font-black text-black">{analytics.invoicesList.length} Adet Fatura</div>
+                    </div>
+                    <div className="border border-slate-300 rounded-lg py-1.5 px-3 bg-slate-50 border-l-4 border-l-amber-500">
+                      <div className="text-[8.5px] font-extrabold text-slate-500 uppercase">Toplam Net Tonaj</div>
+                      <div className="text-sm font-black text-black">{analytics.grandNetKg.toLocaleString('tr-TR')} KG</div>
+                    </div>
+                  </div>
+
+                  {/* 12 Ay 4x3 Kompakt Baskı Matrisi */}
+                  <div className="grid grid-cols-4 gap-2 mb-2.5">
+                    {analytics.monthlyCards.map(mCard => (
+                      <div key={mCard.monthIdx} className="border border-slate-300 rounded overflow-hidden bg-white">
+                        <div className="flex justify-between items-center bg-[#eef2f7] border-b border-slate-300 px-2 py-0.5 text-[9px] font-black">
+                          <span className="text-[#003d99]">▪ {mCard.labelEN}</span>
+                          <span className="bg-amber-200/80 px-1.5 rounded text-black">{mCard.qty}.-Pcs</span>
+                        </div>
+                        <div className="min-h-[68px]">
+                          {mCard.parts.length > 0 ? (
+                            <table className="w-full text-[8px] border-collapse">
+                              <tbody>
+                                {mCard.parts.slice(0, 7).map((p, idx) => {
+                                  const bw = Math.max(8, Math.round((p.qty / mCard.maxPartQty) * 65));
+                                  return (
+                                    <tr key={idx} className="border-b border-slate-100 last:border-b-0">
+                                      <td className="py-[1.5px] px-1.5 font-semibold text-black truncate max-w-[115px]">{p.name}</td>
+                                      <td className="py-[1.5px] px-1.5 w-[64px] text-right font-extrabold relative">
+                                        <span className="absolute left-0 top-[1px] bottom-[1px] bg-amber-300/60" style={{ width: `${bw}%` }} />
+                                        <span className="relative z-10">{p.qty}.-Pcs</span>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          ) : (
+                            <div className="h-[64px] flex items-center justify-center text-[8px] text-slate-300 italic">-</div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Alt Yan Yana 2 Grafik */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="border border-slate-300 rounded-lg p-2 bg-white">
+                      <div className="text-[8.5px] font-extrabold uppercase text-[#0047b3] mb-1">* Monthly Shipment Quantities (Pcs)</div>
+                      <div className="h-20 flex items-end justify-between gap-1.5 pt-3 px-1 border-b border-slate-300">
+                        {analytics.monthlyCards.map(m => {
+                          const hPct = m.qty > 0 ? Math.max(8, Math.round((m.qty / analytics.maxMonthQty) * 100)) : 0;
+                          return (
+                            <div key={m.monthIdx} className="flex-1 flex flex-col items-center h-full justify-end">
+                              <span className="text-[7.5px] font-bold text-black">{m.qty > 0 ? m.qty : ''}</span>
+                              <div className="w-full max-w-[18px] bg-amber-500 rounded-t" style={{ height: `${hPct}%` }} />
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className="flex justify-between px-1 mt-0.5 text-[7.5px] font-bold text-slate-600">
+                        {analytics.monthlyCards.map(m => <span key={m.monthIdx} className="flex-1 text-center">{m.labelTR}</span>)}
+                      </div>
+                    </div>
+
+                    <div className="border border-slate-300 rounded-lg p-2 bg-white">
+                      <div className="text-[8.5px] font-extrabold uppercase text-[#a80000] mb-1">* Monthly Shipping Amounts ({sym})</div>
+                      <div className="h-20 flex items-end justify-between gap-1.5 pt-3 px-1 border-b border-slate-300">
+                        {analytics.monthlyCards.map(m => {
+                          const hPct = m.amount > 0 ? Math.max(8, Math.round((m.amount / analytics.maxMonthAmount) * 100)) : 0;
+                          const sAmt = m.amount >= 1000 ? `${Math.round(m.amount / 1000)}k` : (m.amount > 0 ? Math.round(m.amount) : '');
+                          return (
+                            <div key={m.monthIdx} className="flex-1 flex flex-col items-center h-full justify-end">
+                              <span className="text-[7.5px] font-bold text-[#0047b3]">{sAmt}</span>
+                              <div className="w-full max-w-[18px] bg-[#0047b3] rounded-t" style={{ height: `${hPct}%` }} />
+                            </div>
+                          );
+                        })}
+                      </div>
+                      <div className="flex justify-between px-1 mt-0.5 text-[7.5px] font-bold text-slate-600">
+                        {analytics.monthlyCards.map(m => <span key={m.monthIdx} className="flex-1 text-center">{m.labelTR}</span>)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <ReportCorporateFooter pageText="Sayfa 1 / 2" />
               </div>
-            </div>
 
-            {/* B- PARÇA (MALZEME) ADET VE TUTAR TOPLAMI */}
-            <div>
-              <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-2.5 flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                b) Parça (Malzeme) Adet ve Tutar Toplamı
-              </h4>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-                {/* Sol: Parça Adet */}
-                <table className="w-full text-xs border-collapse border border-slate-300">
-                  <thead>
-                    <tr className="bg-[#cceeff] text-black">
-                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">Malzeme</th>
-                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-44">Toplam</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {analytics.partsByQty.length > 0 ? analytics.partsByQty.map((p, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50">
-                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">{p.name}</td>
-                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{p.qty.toLocaleString('tr-TR')}.-Pcs</td>
-                      </tr>
-                    )) : (
-                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
-                    )}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-[#cceeff] text-black font-extrabold">
-                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
-                      <td className="border border-slate-300 py-1.5 px-3 text-right">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</td>
-                    </tr>
-                  </tfoot>
-                </table>
+              {/* BASKI SAYFA 2: AYLIK, PARÇA VE FATURA BAZLI YÖNETİM ÖZET TABLOLARI */}
+              <div className="analytics-print-sheet">
+                <div>
+                  <ReportCorporateHeader pageLabel="Sayfa 2 / 2" />
 
-                {/* Sağ: Parça Tutar */}
-                <table className="w-full text-xs border-collapse border border-slate-300">
-                  <thead>
-                    <tr className="bg-[#cceeff] text-black">
-                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">Malzeme</th>
-                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-48">Toplam</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {analytics.partsByAmount.length > 0 ? analytics.partsByAmount.map((p, idx) => (
-                      <tr key={idx} className="hover:bg-slate-50">
-                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">{p.name}</td>
-                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{fmtMoney(p.amount)}</td>
-                      </tr>
-                    )) : (
-                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
-                    )}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-[#cceeff] text-black font-extrabold">
-                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
-                      <td className="border border-slate-300 py-1.5 px-3 text-right">{fmtMoney(analytics.grandAmount)}</td>
-                    </tr>
-                  </tfoot>
-                </table>
+                  <div className="grid grid-cols-3 gap-4 items-start">
+                    {/* A: Aylık Tablo */}
+                    <div className="border border-slate-300 rounded-lg overflow-hidden">
+                      <div className="bg-[#a80000] text-white py-1 px-2.5 text-[9.5px] font-extrabold uppercase">
+                        A) AYLIK SATIŞ ADET VE TUTAR TOPLAMI
+                      </div>
+                      <table className="w-full text-[9px] border-collapse">
+                        <thead>
+                          <tr className="bg-[#eef2f7] border-b border-slate-300 font-extrabold">
+                            <th className="py-1 px-2 text-left border-r border-slate-300">Ay (TARİH)</th>
+                            <th className="py-1 px-2 text-right border-r border-slate-300">Toplam Adet</th>
+                            <th className="py-1 px-2 text-right">Toplam Tutar</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {analytics.activeMonths.map((m, i) => (
+                            <tr key={m.monthIdx} className={`${i % 2 === 1 ? 'bg-[#f8fafc]' : 'bg-white'} border-b border-slate-200`}>
+                              <td className="py-1 px-2 font-bold border-r border-slate-200">{m.labelTR}</td>
+                              <td className="py-1 px-2 text-right font-semibold border-r border-slate-200">{m.qty.toLocaleString('tr-TR')}.-Pcs</td>
+                              <td className="py-1 px-2 text-right font-bold">{fmtMoney(m.amount)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="bg-[#dce6f2] font-black text-black border-t border-slate-400">
+                            <td className="py-1.5 px-2">Genel Toplam</td>
+                            <td className="py-1.5 px-2 text-right">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</td>
+                            <td className="py-1.5 px-2 text-right">{fmtMoney(analytics.grandAmount)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+
+                    {/* B: Malzeme Tablosu */}
+                    <div className="border border-slate-300 rounded-lg overflow-hidden">
+                      <div className="bg-[#0047b3] text-white py-1 px-2.5 text-[9.5px] font-extrabold uppercase">
+                        B) PARÇA (MALZEME) ADET VE TUTAR TOPLAMI
+                      </div>
+                      <table className="w-full text-[9px] border-collapse">
+                        <thead>
+                          <tr className="bg-[#eef2f7] border-b border-slate-300 font-extrabold">
+                            <th className="py-1 px-2 text-left border-r border-slate-300">Malzeme</th>
+                            <th className="py-1 px-2 text-right border-r border-slate-300">Adet</th>
+                            <th className="py-1 px-2 text-right">Tutar</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {analytics.partsByAmount.map((p, i) => (
+                            <tr key={i} className={`${i % 2 === 1 ? 'bg-[#f8fafc]' : 'bg-white'} border-b border-slate-200`}>
+                              <td className="py-[3px] px-2 font-bold border-r border-slate-200 truncate max-w-[125px]">{p.name}</td>
+                              <td className="py-[3px] px-2 text-right font-semibold border-r border-slate-200">{p.qty.toLocaleString('tr-TR')}.-Pcs</td>
+                              <td className="py-[3px] px-2 text-right font-bold">{fmtMoney(p.amount)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="bg-[#dce6f2] font-black text-black border-t border-slate-400">
+                            <td className="py-1.5 px-2">Genel Toplam</td>
+                            <td className="py-1.5 px-2 text-right">{analytics.grandQty.toLocaleString('tr-TR')}.-Pcs</td>
+                            <td className="py-1.5 px-2 text-right">{fmtMoney(analytics.grandAmount)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+
+                    {/* C: Fatura Tablosu */}
+                    <div className="border border-slate-300 rounded-lg overflow-hidden">
+                      <div className="bg-slate-800 text-white py-1 px-2.5 text-[9.5px] font-extrabold uppercase">
+                        C) FATURA BAZLI (FICHENO) ADET VE TUTAR
+                      </div>
+                      <table className="w-full text-[9px] border-collapse">
+                        <thead>
+                          <tr className="bg-[#eef2f7] border-b border-slate-300 font-extrabold">
+                            <th className="py-1 px-2 text-left border-r border-slate-300">FICHENO (Tarih)</th>
+                            <th className="py-1 px-1.5 text-right border-r border-slate-300">Adet</th>
+                            <th className="py-1 px-2 text-right">Tutar</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {analytics.invoicesList.map((inv, i) => (
+                            <tr key={inv.id} className={`${i % 2 === 1 ? 'bg-[#f8fafc]' : 'bg-white'} border-b border-slate-200`}>
+                              <td className="py-[3px] px-2 font-bold border-r border-slate-200 whitespace-nowrap">
+                                {inv.invoiceNumber} <span className="text-[8px] text-slate-500 font-normal">({inv.date})</span>
+                              </td>
+                              <td className="py-[3px] px-1.5 text-right font-semibold border-r border-slate-200">{inv.qty} Ad</td>
+                              <td className="py-[3px] px-2 text-right font-bold">{fmtMoney(inv.amount)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot>
+                          <tr className="bg-[#dce6f2] font-black text-black border-t border-slate-400">
+                            <td className="py-1.5 px-2">Genel Toplam</td>
+                            <td className="py-1.5 px-1.5 text-right">{analytics.grandQty.toLocaleString('tr-TR')} Ad</td>
+                            <td className="py-1.5 px-2 text-right">{fmtMoney(analytics.grandAmount)}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+
+                <ReportCorporateFooter pageText="Sayfa 2 / 2" />
               </div>
-            </div>
-
-            {/* C- FATURA BAZLI (FICHENO) TUTAR VE ADET TOPLAMI */}
-            <div>
-              <h4 className="text-xs font-extrabold text-slate-700 uppercase tracking-wider mb-2.5 flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-indigo-600"></span>
-                c) Fatura Bazlı (`FICHENO`) Tutar ve Adet Toplamı
-              </h4>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
-                {/* Sol: Fatura Tutar */}
-                <table className="w-full text-xs border-collapse border border-slate-300">
-                  <thead>
-                    <tr className="bg-[#cceeff] text-black">
-                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">FICHENO</th>
-                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-48">Toplam</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {analytics.invoicesList.length > 0 ? analytics.invoicesList.map(inv => (
-                      <tr key={inv.id} className="hover:bg-slate-50">
-                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">
-                          {inv.invoiceNumber}
-                          <span className="text-[10px] text-slate-400 ml-2">({inv.date})</span>
-                        </td>
-                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{fmtMoney(inv.amount)}</td>
-                      </tr>
-                    )) : (
-                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
-                    )}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-[#cceeff] text-black font-extrabold">
-                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
-                      <td className="border border-slate-300 py-1.5 px-3 text-right">{fmtMoney(analytics.grandAmount)}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-
-                {/* Sağ: Fatura Adet */}
-                <table className="w-full text-xs border-collapse border border-slate-300">
-                  <thead>
-                    <tr className="bg-[#cceeff] text-black">
-                      <th className="border border-slate-300 py-1.5 px-3 text-left font-extrabold">FICHENO</th>
-                      <th className="border border-slate-300 py-1.5 px-3 text-right font-extrabold w-44">Toplam</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {analytics.invoicesList.length > 0 ? analytics.invoicesList.map(inv => (
-                      <tr key={inv.id} className="hover:bg-slate-50">
-                        <td className="border border-slate-300 py-1 px-3 font-medium text-black">
-                          {inv.invoiceNumber}
-                          {selectedCustomerId === 'ALL' && <span className="text-[10px] text-slate-400 ml-2">({inv.customerName})</span>}
-                        </td>
-                        <td className="border border-slate-300 py-1 px-3 text-right font-semibold text-black">{inv.qty.toLocaleString('tr-TR')} Adet</td>
-                      </tr>
-                    )) : (
-                      <tr><td colSpan={2} className="p-3 text-center text-slate-400">Veri bulunamadı</td></tr>
-                    )}
-                  </tbody>
-                  <tfoot>
-                    <tr className="bg-[#cceeff] text-black font-extrabold">
-                      <td className="border border-slate-300 py-1.5 px-3">Genel Toplam</td>
-                      <td className="border border-slate-300 py-1.5 px-3 text-right">{analytics.grandQty.toLocaleString('tr-TR')} Adet</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>
-
-          </div>
+            </div>,
+            document.body
+          )}
         </div>
       );
     }
 
     // =========================================================================
-    // SUPPLIER DECLARATION ORTAK A4 BELGE BİLEŞENLERİ (TEK İHRACAT & YILLIK UYUMLU)
+    // KURUMSAL SUPPLIER DECLARATION ORTAK A4 BELGE BİLEŞENLERİ
     // =========================================================================
 
-    // FORMAT 1: AB 833/2014 (Rusya Demir-Çelik Yaptırım Beyanı - WEPARON / CASTPRO A4 Formatı)
+    // ŞABLON 1: KURUMSAL AB 833/2014 DEMİR-ÇELİK TEDARİKÇİ BEYANI (A4 PORTRAIT)
     function EuSanctionsSupplierDeclPage({
       exporter,
       customer,
@@ -2583,122 +2735,187 @@
 
       return (
         <div
-          className="exporter-theme-scope bg-white p-10 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
+          className="exporter-theme-scope bg-white p-6 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
           style={{ width: '210mm', height: '287mm', minHeight: '287mm' }}
         >
           <ExporterThemeStyle color={exporter?.themeColor} />
 
-          <div>
-            {/* Üst Logo (Varsa) ve Başlık */}
-            <div className="flex flex-col items-center mb-6">
+          {/* ÜST KURUMSAL ANTET (INVOICE & PACKING LIST İLE TAM UYUMLU) */}
+          <div className="shrink-0">
+            <div className="flex flex-col items-center mb-2">
               {exporter?.logo && (
-                <img src={exporter.logo} alt="Exporter Logo" className="h-16 max-w-[220px] object-contain mb-4" />
+                <img src={exporter.logo} alt="Exporter Logo" className="h-20 max-w-[240px] object-contain" />
               )}
-              <h1 className="text-xl font-black tracking-wider uppercase text-black border-b-2 border-black pb-1">
-                SUPPLIER DECLARATION
-              </h1>
             </div>
 
-            {/* Ana Beyan Gövdesi */}
-            <div className="text-[13px] leading-[1.65] text-black space-y-4 mt-4">
-              <p>
-                I, the undersigned, declare that products that{' '}
-                <strong className="font-extrabold uppercase">{exporter?.name || 'EXPORTER'}</strong>{' '}
-                supplies to{' '}
-                <strong className="font-extrabold">{customer?.name || 'CUSTOMER'}</strong>
-              </p>
+            <div className="text-[10px] mb-3">
+              <div className="font-extrabold mb-0.5 text-[11px] text-black">{exporter?.address}</div>
+              <div className="grid grid-cols-[65px_145px_100px_1fr] gap-x-2 gap-y-0.5 max-w-lg items-center">
+                <div className="text-[#0047b3] font-bold whitespace-nowrap">Tel:</div>
+                <div className="font-medium text-black whitespace-nowrap">{exporter?.phone || '-'}</div>
+                <div className="text-[#0047b3] font-bold whitespace-nowrap">D-U-N-S ® Number:</div>
+                <div className="font-medium text-black whitespace-nowrap">{exporter?.dunsNumber || '-'}</div>
 
-              {(orderLineText || hsNoteText) && (
-                <div className="py-2 px-3.5 bg-slate-50 border-l-4 border-[#0047b3] rounded-r-lg space-y-1">
-                  {orderLineText && (
-                    <div className="font-extrabold text-[12.5px] text-black">
-                      {orderLineText}
-                    </div>
-                  )}
-                  {hsNoteText && (
-                    <div className="font-semibold text-[12px] text-slate-800">
-                      {hsNoteText}
-                    </div>
-                  )}
+                <div className="text-[#0047b3] font-bold whitespace-nowrap">Fax:</div>
+                <div className="font-medium text-black whitespace-nowrap">{exporter?.fax || '-'}</div>
+                <div className="text-[#0047b3] font-bold whitespace-nowrap">EORI Number:</div>
+                <div className="font-medium text-black whitespace-nowrap">{exporter?.eoriNumber || '-'}</div>
+
+                <div className="text-[#0047b3] font-bold whitespace-nowrap">VAT ID No:</div>
+                <div className="font-extrabold text-black whitespace-nowrap col-span-3">{exporter?.vatNo || '-'}</div>
+              </div>
+            </div>
+
+            {/* MÜŞTERİ KARTI & BELGE BAŞLIK KUTUSU */}
+            <div className="flex justify-between items-stretch mb-4 gap-4">
+              <div className="border border-slate-300 rounded-xl p-3.5 w-[56%] text-[10.5px] flex justify-between items-start bg-white shadow-sm">
+                <div>
+                  <div className="text-[9px] font-extrabold text-[#0047b3] uppercase tracking-wider mb-0.5">RECIPIENT / CUSTOMER</div>
+                  <div className="font-black text-[13px] uppercase text-black leading-snug">{customer?.name || '-'}</div>
+                  <div className="mt-0.5 text-black leading-snug">{customer?.address}</div>
+                  <div className="flex flex-wrap gap-4 items-baseline mt-1.5">
+                    <span className="font-extrabold uppercase text-black">{customer?.country}</span>
+                    {customer?.vatNo && <span className="font-bold text-slate-700">VAT ID: {customer.vatNo}</span>}
+                  </div>
                 </div>
-              )}
+                {customer?.logo && (
+                  <img src={customer.logo} alt="Customer Logo" className="h-10 max-w-[110px] object-contain ml-2 shrink-0" />
+                )}
+              </div>
 
-              <ul className="list-disc pl-6 space-y-3 font-medium">
-                <li>
-                  do not incorporate iron and/or steel products originating in Russia.
-                </li>
-                <li>
-                  do not contain certain iron and/or steel products, directly or indirectly, that are restricted for import into the EU, or any other country, including, but not limited to, pursuant to, the following regulations:
-                  <ul className="list-[circle] pl-7 mt-2 space-y-1">
-                    <li>
-                      Annex XVII, as per article 3g of (EU) Council Regulation No 833/2014 concerning <em>&lsquo;restrictive measures in view of Russia&rsquo;s actions destabilising the situation in Ukraine&rsquo;</em>; and
-                    </li>
-                  </ul>
-                </li>
-                <li>
-                  do not contain products that are processed in a third country and contain iron and/or steel products, directly or indirectly, that are referenced in the foregoing.
-                </li>
-              </ul>
-
-              <p className="pt-2">
-                I understand that this Declaration may be disclosed to customs authorities or other governmental entities, and I undertake to make available to the customs authorities or other governmental entities any further supporting documents they require related to the topic of this Declaration.
-              </p>
-
-              <p className="font-bold">
-                This declaration is valid for 12 months from the date it was signed.
-              </p>
-
-              <p>
-                <strong className="font-extrabold uppercase">{exporter?.name || 'EXPORTER'}</strong> must notify{' '}
-                <strong className="font-extrabold">{customer?.name || 'CUSTOMER'}</strong> immediately if any statements in this Declaration become untrue.
-              </p>
+              <div className="w-[42%] flex flex-col justify-between">
+                <div className="bg-[#a80000] text-white text-center font-black text-[14px] py-1.5 px-2 rounded-lg uppercase tracking-widest shadow-sm">
+                  SUPPLIER DECLARATION
+                </div>
+                <div className="border border-slate-300 rounded-xl bg-white px-3.5 py-2 flex-1 flex flex-col justify-center mt-2 text-[10px] divide-y divide-slate-200">
+                  <div className="flex justify-between py-1">
+                    <span className="font-bold text-slate-700">Date of Issue</span>
+                    <span className="font-black text-black">{declDateText}</span>
+                  </div>
+                  <div className="flex justify-between py-1">
+                    <span className="font-bold text-slate-700">Validity Period</span>
+                    <span className="font-extrabold text-[#0047b3]">12 Months</span>
+                  </div>
+                  <div className="flex justify-between py-1">
+                    <span className="font-bold text-slate-700">Country of Origin</span>
+                    <span className="font-black text-[#a80000]">TÜRKİYE (TR)</span>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
-          {/* Alt Tarih, Yetkili İsimleri ve Kaşe/İmza Bloğu */}
-          <div className="pt-6 border-t border-slate-200">
-            <div className="text-[13px] font-bold mb-4">
-              Date: <span className="font-black">{declDateText}</span>
+          {/* ORTA RESMİ BEYAN ÇERÇEVESİ */}
+          <div className="flex-1 flex flex-col border border-slate-300 rounded-xl overflow-hidden bg-white">
+            <div className="bg-[#a80000] text-white py-1.5 px-4 font-extrabold text-[10.5px] uppercase tracking-wider text-center">
+              DECLARATION OF NON-RUSSIAN ORIGIN — (EU) COUNCIL REGULATION NO. 833/2014 &amp; 2023/1214
             </div>
 
-            <div className="text-[13px] font-bold mb-3">
-              Name and position of authorized signatory:
-            </div>
+            <div className="p-5 flex-1 flex flex-col justify-between text-[11.5px] leading-[1.58] text-black">
+              <div className="space-y-3.5">
+                <p>
+                  I, the undersigned, officially declare that the products supplied by{' '}
+                  <strong className="font-black uppercase text-black">{exporter?.name}</strong> to{' '}
+                  <strong className="font-black text-[#003d99]">{customer?.name}</strong>:
+                </p>
 
-            <div className="flex justify-between items-end min-h-[120px] relative">
-              <div className="flex flex-wrap gap-12 text-[13px] font-extrabold text-black pt-2">
-                {signatories.length > 0 ? (
-                  signatories.map((sig, idx) => (
-                    <div key={idx} className="min-w-[160px]">
-                      <div>{sig}</div>
+                {(orderLineText || hsNoteText) && (
+                  <div className="bg-[#eef2f7] border border-slate-300 border-l-4 border-l-[#a80000] rounded-lg py-2.5 px-3.5 space-y-1">
+                    {orderLineText && (
+                      <div className="font-black text-[11.5px] text-black">{orderLineText}</div>
+                    )}
+                    {hsNoteText && (
+                      <div className="font-bold text-[11px] text-[#003d99]">{hsNoteText}</div>
+                    )}
+                  </div>
+                )}
+
+                <div className="space-y-2.5 pl-1">
+                  <div className="flex items-start gap-2.5">
+                    <span className="bg-[#a80000] text-white text-[9px] font-black px-1.5 py-0.5 rounded mt-0.5 shrink-0">1</span>
+                    <p>do not incorporate iron and/or steel products originating in the Russian Federation.</p>
+                  </div>
+
+                  <div className="flex items-start gap-2.5">
+                    <span className="bg-[#a80000] text-white text-[9px] font-black px-1.5 py-0.5 rounded mt-0.5 shrink-0">2</span>
+                    <div>
+                      <p>
+                        do not contain certain iron and/or steel products, directly or indirectly, that are restricted for import into the European Union, or any other country, including, but not limited to, pursuant to the following regulations:
+                      </p>
+                      <div className="mt-1.5 ml-2 pl-3 border-l-2 border-slate-300 text-[11px] font-semibold text-slate-800">
+                        • <strong>Annex XVII, as per Article 3g of (EU) Council Regulation No 833/2014</strong> (as amended by Regulation (EU) 2023/1214) concerning <em>&lsquo;restrictive measures in view of Russia&rsquo;s actions destabilising the situation in Ukraine&rsquo;</em>; and
+                      </div>
                     </div>
-                  ))
-                ) : (
-                  <div>{exporter?.contactPerson || exporter?.name}</div>
-                )}
+                  </div>
+
+                  <div className="flex items-start gap-2.5">
+                    <span className="bg-[#a80000] text-white text-[9px] font-black px-1.5 py-0.5 rounded mt-0.5 shrink-0">3</span>
+                    <p>
+                      do not contain products that are processed in a third country and incorporate iron and/or steel inputs, directly or indirectly, originating in Russia as referenced in the foregoing regulations.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 text-[10.5px] space-y-1.5 text-slate-900">
+                  <p>
+                    I understand that this Declaration may be disclosed to customs authorities or other governmental entities, and I undertake to make available to the customs authorities or other governmental entities any further supporting documents (such as Mill Test Certificates / MTC) they require related to the topic of this Declaration.
+                  </p>
+                  <p className="font-extrabold text-black">
+                    • This declaration is valid for 12 months from the date it was signed.
+                  </p>
+                  <p>
+                    • <strong>{exporter?.name}</strong> undertakes to notify <strong>{customer?.name}</strong> immediately in writing if any statements in this Declaration become untrue.
+                  </p>
+                </div>
               </div>
 
-              <div className="flex items-center justify-center min-w-[220px] min-h-[105px]">
-                {showStamp && exporter?.stamp && (
-                  <img
-                    src={exporter.stamp}
-                    alt="Kaşe İmza"
-                    className="mix-blend-multiply opacity-95 pointer-events-none object-contain"
-                    style={{ maxWidth: '210px', maxHeight: '105px' }}
-                  />
-                )}
+              {/* İMZA VE KAŞE KUTUSU */}
+              <div className="mt-4 pt-3 border-t-2 border-slate-300 grid grid-cols-2 gap-4 items-end">
+                <div>
+                  <div className="text-[10px] font-extrabold text-[#0047b3] uppercase tracking-wider mb-1">
+                    AUTHORIZED SIGNATORY / POSITION
+                  </div>
+                  <div className="text-[11px] font-bold text-slate-700 mb-2">
+                    Place &amp; Date: <span className="text-black font-black">KOCAELİ / TÜRKİYE — {declDateText}</span>
+                  </div>
+                  <div className="space-y-1">
+                    {signatories.length > 0 ? (
+                      signatories.map((sig, idx) => (
+                        <div key={idx} className="text-[12px] font-black text-black">{sig}</div>
+                      ))
+                    ) : (
+                      <div className="text-[12px] font-black text-black">{exporter?.contactPerson || exporter?.name}</div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="border border-dashed border-slate-300 rounded-xl p-2 flex flex-col items-center justify-center min-h-[100px] bg-slate-50/40 relative">
+                  {showStamp && exporter?.stamp ? (
+                    <img
+                      src={exporter.stamp}
+                      alt="Kaşe İmza"
+                      className="mix-blend-multiply opacity-95 pointer-events-none object-contain"
+                      style={{ maxWidth: '195px', maxHeight: '88px' }}
+                    />
+                  ) : (
+                    <span className="text-[9px] text-slate-400 italic">Company Stamp &amp; Authorized Signature</span>
+                  )}
+                </div>
               </div>
             </div>
+          </div>
 
-            <div className="mt-4 w-full text-center text-[8.5px] bg-[#e2e8f0] border border-slate-300 rounded-lg py-1.5 px-2 font-bold text-black">
-              {exporter?.name} — <span className="font-normal">{exporter?.address} Tel: {exporter?.phone}</span> — VAT ID: {exporter?.vatNo}
-            </div>
+          {/* ALT KURUMSAL BAR */}
+          <div className="mt-2 w-full text-center text-[8.5px] bg-[#e2e8f0] border border-slate-300 rounded-lg py-1.5 px-2 font-bold text-black shrink-0">
+            {exporter?.name}<br />
+            <span className="font-normal text-[8px]">{exporter?.address} Tel: {exporter?.phone} Fax: {exporter?.fax}</span><br />
+            VAT ID No: {exporter?.vatNo}
           </div>
         </div>
       );
     }
 
-    // FORMAT 2: Gümrük Birliği Tedarikçi Beyanı (Beschluß Nr. 1/2006 EG-Türkei - Anhang V / Flottweg Çok Sayfalı A4 Formatı)
+    // ŞABLON 2: KURUMSAL ANHANG V / LIEFERANTENERKLÄRUNG (1/2006 EG-TÜRKEI ÇOK SAYFALI A4 FORMATI)
     function CustomsUnionAnhangVPages({
       checklists = [],
       exporter,
@@ -2722,15 +2939,10 @@
         return isNaN(n) ? 0 : n;
       };
 
-      const formatDotDate = (dateStr) => {
-        if (!dateStr) return '';
-        return formatDateTR(dateStr).replace(/-/g, '.');
-      };
-
+      const formatDotDate = (dateStr) => (dateStr ? formatDateTR(dateStr).replace(/-/g, '.') : '');
       const effectiveTariff = (tariffNoText && tariffNoText.trim()) || customer?.htsNo || '7325 99 90 00 00';
 
-      // Faturaları kronolojik sırala ve düz satır listesine çevir (Fatura Başlığı + Kalemler)
-      const flatEntries = useMemo(() => {
+      const { flatEntries, grandTotalPcs, invoiceCount } = useMemo(() => {
         const sorted = [...checklists].sort((a, b) => {
           const tA = a.checklistDate ? new Date(a.checklistDate).getTime() : 0;
           const tB = b.checklistDate ? new Date(b.checklistDate).getTime() : 0;
@@ -2739,10 +2951,15 @@
         });
 
         const rows = [];
+        let totPcs = 0;
+        let invCnt = 0;
+
         sorted.forEach(chk => {
           const grouped = groupItemsForInvoice(chk.items || []);
           if (grouped.length === 0) return;
+          invCnt++;
           const totalInvPcs = grouped.reduce((s, it) => s + parseNum(it.adet), 0);
+          totPcs += totalInvPcs;
 
           rows.push({
             type: 'invoiceHeader',
@@ -2761,12 +2978,11 @@
             });
           });
         });
-        return rows;
+        return { flatEntries: rows, grandTotalPcs: totPcs, invoiceCount: invCnt };
       }, [checklists, effectiveTariff]);
 
-      // Satırları A4 sayfalarına böl (1. Sayfa: 25 satır, Devam Sayfaları: 32 satır)
-      const FIRST_PAGE_CAPACITY = 25;
-      const NEXT_PAGE_CAPACITY = 32;
+      const FIRST_PAGE_CAPACITY = 22;
+      const NEXT_PAGE_CAPACITY = 30;
 
       const itemPages = useMemo(() => {
         if (flatEntries.length === 0) return [[]];
@@ -2775,7 +2991,6 @@
         while (idx < flatEntries.length) {
           const cap = pages.length === 0 ? FIRST_PAGE_CAPACITY : NEXT_PAGE_CAPACITY;
           let endIdx = Math.min(idx + cap, flatEntries.length);
-          // Sayfa sonuna tek başına fatura başlığı kalmasın, bir sonraki sayfaya aktarılsın
           if (endIdx < flatEntries.length && flatEntries[endIdx - 1]?.type === 'invoiceHeader') {
             endIdx = Math.max(idx + 1, endIdx - 1);
           }
@@ -2785,104 +3000,106 @@
         return pages;
       }, [flatEntries]);
 
-      // Eğer tek sayfa ve 10 veya daha az satır varsa, Beyan & İmza bloğu aynı sayfaya sığar; fazlaysa ayrı A4 sayfasına geçer
       const lastPageRows = itemPages[itemPages.length - 1] || [];
-      const inlineDeclarationOnLastPage = itemPages.length === 1 && lastPageRows.length <= 10;
+      const inlineDeclarationOnLastPage = itemPages.length === 1 && lastPageRows.length <= 8;
+      const totalPageCount = itemPages.length + (inlineDeclarationOnLastPage ? 0 : 1) + (includeFootnotes ? 1 : 0);
 
-      const totalPageCount =
-        itemPages.length +
-        (inlineDeclarationOnLastPage ? 0 : 1) +
-        (includeFootnotes ? 1 : 0);
+      const CorporateMiniFooter = ({ pageNum }) => (
+        <div className="mt-2 w-full bg-[#e2e8f0] border border-slate-300 rounded-lg py-1 px-3 flex justify-between items-center text-[8px] font-bold text-black shrink-0">
+          <span>{exporter?.name} — VAT ID: {exporter?.vatNo}</span>
+          <span>Lieferantenerklärung (Beschluß Nr. 1/2006 EG-Türkei • Anhang V)</span>
+          <span className="text-[#0047b3] font-black">Sayfa {pageNum} / {totalPageCount}</span>
+        </div>
+      );
 
       const DeclarationBlock = ({ compact = false }) => (
-        <div className={`${compact ? 'text-[9.5px] space-y-2 pt-2' : 'text-[11px] space-y-3.5 pt-2'} text-black leading-snug`}>
-          <div className="space-y-0.5">
-            <p className="font-semibold">I, the undersigned, declare that the goods listed on this document ... <span className="text-[9px]">(1)</span></p>
-            <p className="italic text-slate-700">Je soussigné déclare que les marchandises énumérées dans le présent document ... <span className="text-[9px]">(1)</span></p>
+        <div className={`${compact ? 'text-[9px] space-y-1.5' : 'text-[10.5px] space-y-3'} text-black leading-snug border border-slate-300 rounded-xl overflow-hidden bg-white`}>
+          <div className="bg-[#a80000] text-white py-1 px-3 font-extrabold text-[9.5px] uppercase tracking-wider flex justify-between">
+            <span>URSPRUNGSERKLÄRUNG / ORIGIN DECLARATION (ANHANG V)</span>
+            <span>TOTAL: {invoiceCount} INVOICES • {grandTotalPcs.toLocaleString('tr-TR')}.-PCS</span>
           </div>
 
-          <div className="border-b-2 border-black pb-1 font-black text-center text-[12px] tracking-wide">
-            Ursprungserzeugnisse der Türkiye <span className="font-normal text-[9.5px]">(2)</span>
-          </div>
+          <div className={`${compact ? 'p-2.5 space-y-1.5' : 'p-4 space-y-3'}`}>
+            <div>
+              <p className="font-bold">I, the undersigned, declare that the goods listed on this document ... <span className="text-[8.5px]">(1)</span></p>
+              <p className="italic text-slate-600 text-[9.5px]">Je soussigné déclare que les marchandises énumérées dans le présent document ... (1)</p>
+            </div>
 
-          <div className="space-y-0.5">
-            <p className="font-bold">Sind und den Ursprungsregeln für den Präferenzverkehr mit:</p>
-            <p>Originate in <strong>Türkiye</strong> <span className="text-[9px]">(2)</span> and satisfy the rules of origin governing preferential trade with ... <span className="text-[9px]">(3)</span></p>
-            <p className="italic text-slate-700">Sont originaires de <strong>Türkiye</strong> <span className="text-[9px]">(2)</span> et satisfont aux règles d&rsquo;origine régissant les échanges préférentiels avec ... <span className="text-[9px]">(3)</span></p>
-          </div>
+            <div className="bg-[#eef2f7] border border-slate-300 rounded-lg py-1.5 px-3 text-center font-black text-[12px] text-[#a80000] tracking-wide">
+              Ursprungserzeugnisse der Türkiye <span className="text-black font-semibold text-[9.5px]">(2)</span>
+            </div>
 
-          <div className="border border-black p-2.5 bg-slate-50/70 font-semibold text-center leading-relaxed">
-            Island (IS), Liechtenstein (LI), Norwegen (NO), Schweiz (CH),<br />
-            Ägypten (EG), Algerien (DZ), Färöer (FO), Israel (IL), Jordanien (JO), Libanon (LB), Marokko (MA), Palästinensische Gebiete (PS), Tunesien (TN),<br />
-            <strong className="font-black underline">Europäische Union</strong> <span className="text-[9px]">(3)</span>
-          </div>
+            <div className="space-y-0.5">
+              <p className="font-bold">sind und den Ursprungsregeln für den Präferenzverkehr mit:</p>
+              <p>originate in <strong>Türkiye (2)</strong> and satisfy the rules of origin governing preferential trade with <strong>(3)</strong>:</p>
+            </div>
 
-          <div className="font-bold">Entsprechen.</div>
+            <div className="border border-slate-400 rounded-lg p-2 bg-slate-50 font-semibold text-center leading-relaxed text-[9.5px]">
+              Island (IS), Liechtenstein (LI), Norwegen (NO), Schweiz (CH), Ägypten (EG), Algerien (DZ), Färöer (FO), Israel (IL), Jordanien (JO), Libanon (LB), Marokko (MA), Palästinensische Gebiete (PS), Tunesien (TN), <strong className="text-[#003d99] underline font-black">Europäische Union (3)</strong>
+            </div>
 
-          <div className="space-y-1.5 border border-slate-300 rounded-lg p-2.5 bg-white">
-            <div className="font-extrabold">Er erklärt, daß die / I declare that / Je déclare que :</div>
-            <div className="flex items-start gap-2">
-              <span className="font-mono text-sm leading-none">{cumulationApplied ? '☑' : '☐'}</span>
-              <div>
-                <div>Kumulierung mit <span className="underline px-2 font-bold">{cumulationApplied ? cumulationCountries : '....................'}</span> (Name des Staates/der Staaten) angewandt worden ist.</div>
-                <div className="text-slate-600 text-[9.5px]">Cumulation applied with ........ (name of the country/countries) / Cumul appliqué avec ........</div>
+            <div className="font-bold">entsprechen.</div>
+
+            <div className="border border-slate-300 rounded-lg p-2.5 bg-white space-y-1">
+              <div className="font-extrabold text-[#0047b3] text-[9.5px] uppercase">Er erklärt, daß die / I declare that / Je déclare que :</div>
+              <div className="flex items-start gap-2">
+                <span className="font-mono text-xs font-bold leading-none mt-0.5">{cumulationApplied ? '☑' : '☐'}</span>
+                <div>
+                  <span>Kumulierung mit <strong className="underline px-1">{cumulationApplied ? cumulationCountries : '....................'}</strong> angewandt worden ist.</span>
+                  <span className="text-slate-500 text-[8.5px] ml-1">(Cumulation applied with)</span>
+                </div>
+              </div>
+              <div className="flex items-start gap-2">
+                <span className="font-mono text-xs font-black text-[#a80000] leading-none mt-0.5">{!cumulationApplied ? '☑' : '☐'}</span>
+                <div>
+                  <strong className="font-extrabold">Kumulierung nicht angewandt worden ist. (4)</strong>
+                  <span className="text-slate-600 font-semibold text-[9px] ml-1.5">— No cumulation applied (4) / Aucun cumul appliqué (4)</span>
+                </div>
               </div>
             </div>
-            <div className="flex items-start gap-2 pt-1">
-              <span className="font-mono text-sm leading-none font-bold">{!cumulationApplied ? '☑' : '☐'}</span>
-              <div>
-                <div className="font-bold">Kumulierung nicht angewandt worden ist. (4)</div>
-                <div className="font-semibold text-slate-700 text-[9.5px]">No cumulation applied (4) / Aucun cumul appliqué (4)</div>
-              </div>
+
+            <div className="text-[9px] text-slate-800 space-y-0.5">
+              <p className="font-semibold">Er verpflichtet sich, den Zollbehörden alle von ihnen zusätzlich verlangten Belege zur Verfügung zu stellen.</p>
+              <p>I undertake to make available to the customs authorities any further supporting documents they require.</p>
             </div>
-          </div>
 
-          <div className="space-y-0.5 text-[10px]">
-            <p className="font-semibold">Er verpflichtet sich, den Zollbehörden alle von ihnen zusätzlich verlangten Belege zur Verfügung zu stellen.</p>
-            <p>I undertake to make available to the customs authorities any further supporting documents they require.</p>
-            <p className="italic text-slate-700">Je m&rsquo;engage à fournir aux autorités douanières toutes preuves complémentaires qu&rsquo;elles requièrent.</p>
-          </div>
-
-          {/* İmza, Yer/Tarih ve Kaşe Kutusu */}
-          <div className="border-2 border-black mt-2 p-3 flex flex-col justify-between" style={{ minHeight: compact ? '95px' : '135px' }}>
-            <div className="flex justify-between items-start gap-4">
-              <div>
+            {/* YER, TARİH, YETKİLİ VE KAŞE KUTUSU */}
+            <div className="border-2 border-slate-400 rounded-xl p-3 bg-slate-50/50 grid grid-cols-[1fr_200px] gap-3 items-center" style={{ minHeight: compact ? '84px' : '115px' }}>
+              <div className="space-y-1">
+                <div className="text-[8.5px] font-extrabold text-[#0047b3] uppercase">
+                  Ort und Datum, Name und Stellung im Unternehmen, Unterschrift (5-7)
+                </div>
                 <div className="font-black text-xs text-black">
-                  {placeText} &nbsp; {declDateText}
+                  {placeText} &nbsp;—&nbsp; {declDateText}
                 </div>
-                <div className="font-bold text-[11px] text-slate-800 mt-1">
-                  {exporter?.name}
-                </div>
+                <div className="font-extrabold text-[11px] text-slate-900">{exporter?.name}</div>
                 {signatoriesText && (
-                  <div className="font-semibold text-[10.5px] text-slate-700 mt-0.5">
-                    {signatoriesText}
-                  </div>
+                  <div className="font-bold text-[10px] text-slate-700">{signatoriesText}</div>
                 )}
               </div>
 
-              <div className="flex items-center justify-center min-w-[190px] min-h-[75px]">
-                {showStamp && exporter?.stamp && (
+              <div className="flex items-center justify-center min-h-[75px] bg-white border border-dashed border-slate-300 rounded-lg p-1">
+                {showStamp && exporter?.stamp ? (
                   <img
                     src={exporter.stamp}
                     alt="Kaşe İmza"
                     className="mix-blend-multiply opacity-95 pointer-events-none object-contain"
-                    style={{ maxWidth: '190px', maxHeight: compact ? '72px' : '95px' }}
+                    style={{ maxWidth: '185px', maxHeight: compact ? '68px' : '90px' }}
                   />
+                ) : (
+                  <span className="text-[8px] text-slate-400 italic">Signature &amp; Stamp</span>
                 )}
               </div>
-            </div>
-
-            <div className="border-t border-slate-400 pt-1 mt-2 text-[8.5px] text-slate-600 flex justify-between">
-              <span>Ort und Datum, Name und Stellung im Unternehmen, Unterschrift (5-7)</span>
-              <span>Place and date, Name and function in the company, Signature (5-7)</span>
             </div>
           </div>
         </div>
       );
 
       return (
-        <div className="space-y-6">
-          {/* KALEM LİSTESİ SAYFALARI */}
+        <div className="exporter-theme-scope space-y-6 print-remove-gap">
+          <ExporterThemeStyle color={exporter?.themeColor} />
+          <style>{`@media print { .print-remove-gap > * + * { margin-top: 0 !important; } }`}</style>
+
           {itemPages.map((rows, pIdx) => {
             const isFirst = pIdx === 0;
             const isLastItemPage = pIdx === itemPages.length - 1;
@@ -2890,45 +3107,54 @@
 
             return (
               <div
-                key={`anhang-page-${pIdx}`}
+                key={`anhang-p-${pIdx}`}
                 className="bg-white py-5 px-6 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
                 style={{ width: '210mm', height: '287mm', minHeight: '287mm' }}
               >
                 <div className="flex-1 flex flex-col min-h-0">
-                  {isFirst && (
+                  {/* ÜST KURUMSAL BAŞLIK */}
+                  {isFirst ? (
                     <div className="mb-2.5 shrink-0">
-                      <div className="flex justify-between items-start gap-3 border-b border-slate-300 pb-1.5 mb-1.5">
-                        <div className="text-[8px] text-slate-600 italic leading-tight max-w-[70%]">
-                          Bitte lesen Sie vor dem Ausfüllen auch die offiziellen Fußnoten und die weiteren Hinweise der deutschen IHK-Organisation
-                        </div>
-                        {customer?.name && (
-                          <div className="text-[9px] font-extrabold text-[#0047b3] text-right uppercase">
-                            Kunde / Customer: {customer.name}
+                      <div className="flex justify-between items-center border-b border-slate-300 pb-2 mb-2">
+                        <div className="flex items-center gap-3">
+                          {exporter?.logo && <img src={exporter.logo} alt="Logo" className="h-12 max-w-[165px] object-contain" />}
+                          <div className="text-[9px] leading-tight border-l border-slate-300 pl-2.5">
+                            <div className="font-black text-[10.5px] text-black uppercase">{exporter?.name}</div>
+                            <div className="text-slate-600">{exporter?.address}</div>
+                            <div className="font-bold text-[#0047b3]">VAT: {exporter?.vatNo} {exporter?.eoriNumber ? `| EORI: ${exporter.eoriNumber}` : ''}</div>
                           </div>
-                        )}
-                      </div>
+                        </div>
 
-                      <div className="text-center space-y-0.5 bg-slate-50 border border-slate-300 rounded-lg py-2 px-3">
-                        <div className="text-[10.5px] font-extrabold text-black leading-snug">
-                          Lieferantenerklärung nach dem Beschluß Nr. 1/2006 des Ausschusses für die Zusammenarbeit im Zollwesen EG-Türkei vom 26. September 2006 — <span className="underline">Anhang V</span>
-                        </div>
-                        <div className="text-[10px] font-bold text-slate-700">
-                          Suppliers&rsquo; declaration &nbsp;/&nbsp; Déclaration du fournisseur
-                        </div>
-                        <div className="text-[11px] font-black tracking-widest text-[#a80000] pt-0.5">
-                          ERKLÄRUNG / DECLARATION / DÉCLARATION
+                        <div className="text-right text-[9px] border border-slate-300 rounded-lg px-3 py-1.5 bg-slate-50 max-w-[235px]">
+                          <div className="text-[8px] font-extrabold text-[#0047b3] uppercase">EMPFÄNGER / CUSTOMER</div>
+                          <div className="font-black text-[10.5px] text-black uppercase truncate">{customer?.name || '-'}</div>
+                          <div className="text-slate-700 font-semibold">{customer?.country} {customer?.vatNo ? `• VAT: ${customer.vatNo}` : ''}</div>
                         </div>
                       </div>
 
-                      <p className="text-[9.5px] font-medium text-black mt-1.5 leading-snug">
+                      <div className="bg-[#a80000] text-white rounded-lg py-1.5 px-3 text-center shadow-sm">
+                        <div className="text-[10px] font-black tracking-wide">
+                          LIEFERANTENERKLÄRUNG NACH DEM BESCHLUß NR. 1/2006 (EG-TÜRKEI) — ANHANG V
+                        </div>
+                        <div className="text-[9px] font-semibold opacity-95">
+                          Suppliers&rsquo; declaration • Déclaration du fournisseur • ERKLÄRUNG / DECLARATION / DÉCLARATION
+                        </div>
+                      </div>
+
+                      <div className="text-[8.8px] text-slate-800 font-medium mt-1.5 leading-snug">
                         Der Unterzeichnende erklärt, dass die in diesem Dokument aufgeführten Waren mit Menge, Bestellnummer, Zolltarifnummer, Rechnungsdatum und -nummer in Rechnung gestellt wurden:
-                      </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mb-2 pb-1.5 border-b-2 border-[#a80000] flex justify-between items-center text-[9.5px] shrink-0">
+                      <span className="font-black uppercase text-black">{exporter?.name} &rarr; {customer?.name}</span>
+                      <span className="font-extrabold text-[#a80000]">LIEFERANTENERKLÄRUNG (ANHANG V) — DEVAM SAYFASI</span>
                     </div>
                   )}
 
-                  {/* Tablo */}
-                  <div className="border border-black overflow-hidden">
-                    <table className="w-full text-left border-collapse text-[9.5px]" style={{ tableLayout: 'fixed' }}>
+                  {/* KALEM TABLOSU */}
+                  <div className="border border-slate-400 rounded-xl overflow-hidden bg-white">
+                    <table className="w-full text-left border-collapse text-[9.2px]" style={{ tableLayout: 'fixed' }}>
                       <colgroup>
                         <col className="w-[27%]" />
                         <col className="w-[41%]" />
@@ -2936,33 +3162,33 @@
                         <col className="w-[20%]" />
                       </colgroup>
                       <thead>
-                        <tr className="bg-slate-200 text-black font-extrabold border-b border-black text-[9.5px]">
-                          <th className="border-r border-black py-1.5 px-2">Invoice Number / Date</th>
-                          <th className="border-r border-black py-1.5 px-2">Order No / Part Name</th>
-                          <th className="border-r border-black py-1.5 px-1.5 text-right">Unit</th>
-                          <th className="py-1.5 px-2 text-center">Customs Tariff Number</th>
+                        <tr className="bg-[#a80000] text-white font-extrabold text-[9px] uppercase tracking-wider">
+                          <th className="border-r border-white/30 py-1.5 px-2.5">Invoice Number / Date</th>
+                          <th className="border-r border-white/30 py-1.5 px-2.5">Order No / Part Name</th>
+                          <th className="border-r border-white/30 py-1.5 px-2 text-right">Unit</th>
+                          <th className="py-1.5 px-2 text-center">Customs Tariff No</th>
                         </tr>
                       </thead>
                       <tbody>
                         {rows.length === 0 ? (
                           <tr>
-                            <td colSpan={4} className="p-6 text-center text-slate-400 italic">
-                              Seçilen kriterlere uygun sevk kalemi bulunamadı.
+                            <td colSpan={4} className="p-8 text-center text-slate-400 italic">
+                              Seçilen kriterlere uygun fatura kalemi bulunamadı.
                             </td>
                           </tr>
                         ) : (
                           rows.map((r, rIdx) => {
                             if (r.type === 'invoiceHeader') {
                               return (
-                                <tr key={rIdx} className="bg-[#eef2f7] border-b border-black font-extrabold text-black">
-                                  <td className="border-r border-black py-1 px-2 whitespace-nowrap">
+                                <tr key={rIdx} className="bg-[#dce6f2] border-y border-slate-400 font-extrabold text-black">
+                                  <td className="border-r border-slate-300 py-1 px-2.5 whitespace-nowrap">
                                     <span className="text-slate-700 mr-1.5">{r.invDate}</span>
-                                    <span className="text-[#003d99]">{r.invNo}</span>
+                                    <span className="text-[#003d99] font-black">{r.invNo}</span>
                                   </td>
-                                  <td className="border-r border-black py-1 px-2 text-[8.5px] text-slate-500 uppercase">
-                                    Invoice Total Quantity &rarr;
+                                  <td className="border-r border-slate-300 py-1 px-2.5 text-[8px] text-slate-600 uppercase tracking-wider">
+                                    Invoice Total Quantity
                                   </td>
-                                  <td className="border-r border-black py-1 px-1.5 text-right font-black text-[#a80000]">
+                                  <td className="border-r border-slate-300 py-1 px-2 text-right font-black text-[#a80000]">
                                     {r.totalPcs}.-Pcs
                                   </td>
                                   <td className="py-1 px-2"></td>
@@ -2970,16 +3196,16 @@
                               );
                             }
                             return (
-                              <tr key={rIdx} className="border-b border-slate-300 last:border-b-0">
-                                <td className="border-r border-black py-[3px] px-2"></td>
-                                <td className="border-r border-black py-[3px] px-2 leading-tight truncate">
-                                  {r.orderNo && <span className="font-mono font-semibold text-slate-800 mr-1.5">{r.orderNo}</span>}
+                              <tr key={rIdx} className={`${rIdx % 2 === 1 ? 'bg-[#f8fafc]' : 'bg-white'} border-b border-slate-200 last:border-b-0`}>
+                                <td className="border-r border-slate-200 py-[3px] px-2.5"></td>
+                                <td className="border-r border-slate-200 py-[3px] px-2.5 leading-tight truncate">
+                                  {r.orderNo && <span className="font-mono font-semibold text-[#0047b3] mr-1.5">{r.orderNo}</span>}
                                   <span className="font-bold text-black">{r.partName}</span>
                                 </td>
-                                <td className="border-r border-black py-[3px] px-1.5 text-right font-bold whitespace-nowrap">
+                                <td className="border-r border-slate-200 py-[3px] px-2 text-right font-extrabold whitespace-nowrap">
                                   {r.qty}.-Pcs
                                 </td>
-                                <td className="py-[3px] px-2 text-center font-mono text-[9px] font-semibold">
+                                <td className="py-[3px] px-2 text-center font-mono text-[8.8px] font-semibold text-slate-800">
                                   {r.tariff}
                                 </td>
                               </tr>
@@ -2990,72 +3216,67 @@
                     </table>
                   </div>
 
-                  {/* Tek İhracat gibi az satırlıysa Beyan & Kaşe aynı sayfada hemen tablonun altında yer alır */}
                   {isLastItemPage && inlineDeclarationOnLastPage && (
-                    <div className="mt-auto pt-2">
+                    <div className="mt-auto pt-2.5">
                       <DeclarationBlock compact={true} />
                     </div>
                   )}
                 </div>
 
-                {/* Sayfa Numarası Alt Bilgisi */}
-                <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-[8.5px] text-slate-600 font-semibold shrink-0">
-                  <span>{exporter?.name} — Lieferantenerklärung (Anhang V)</span>
-                  <span>Sayfa {pageNum} / {totalPageCount}</span>
-                </div>
+                <CorporateMiniFooter pageNum={pageNum} />
               </div>
             );
           })}
 
-          {/* ÇOK SATIRLI / YILLIK LİSTELERDE AYRI BEYAN VE İMZA SAYFASI */}
+          {/* ÇOK SAYFALI BEYANLARDA TAM KURUMSAL İMZA & MENŞE SAYFASI */}
           {!inlineDeclarationOnLastPage && (
             <div
-              className="bg-white py-6 px-7 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
+              className="bg-white py-5 px-6 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
               style={{ width: '210mm', height: '287mm', minHeight: '287mm' }}
             >
               <div>
-                <div className="text-center border-b border-slate-300 pb-2 mb-4">
-                  <div className="text-xs font-black uppercase text-black">
-                    ERKLÄRUNG / DECLARATION / DÉCLARATION (Anhang V — Beschluß Nr. 1/2006 EG-Türkei)
-                  </div>
-                  {customer?.name && (
-                    <div className="text-[10px] font-bold text-[#0047b3] mt-0.5">
-                      Empfänger / Customer: {customer.name} ({customer.country})
+                <div className="flex justify-between items-center border-b-2 border-[#a80000] pb-2 mb-4">
+                  <div className="flex items-center gap-3">
+                    {exporter?.logo && <img src={exporter.logo} alt="Logo" className="h-11 max-w-[150px] object-contain" />}
+                    <div>
+                      <div className="text-xs font-black uppercase text-black">{exporter?.name}</div>
+                      <div className="text-[9px] text-slate-600">Lieferantenerklärung — Beschluß Nr. 1/2006 (EG-Türkei)</div>
                     </div>
-                  )}
+                  </div>
+                  <div className="text-right text-[9.5px]">
+                    <div className="font-black text-[#0047b3] uppercase">{customer?.name}</div>
+                    <div className="text-slate-600 font-semibold">{customer?.country}</div>
+                  </div>
                 </div>
+
                 <DeclarationBlock compact={false} />
               </div>
 
-              <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-[8.5px] text-slate-600 font-semibold">
-                <span>{exporter?.name} — Lieferantenerklärung (Anhang V)</span>
-                <span>Sayfa {itemPages.length + 1} / {totalPageCount}</span>
-              </div>
+              <CorporateMiniFooter pageNum={itemPages.length + 1} />
             </div>
           )}
 
           {/* OPSİYONEL RESMİ IHK DİPNOT SAYFASI (1-7) */}
           {includeFootnotes && (
             <div
-              className="bg-white py-6 px-7 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
+              className="bg-white py-5 px-6 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
               style={{ width: '210mm', height: '287mm', minHeight: '287mm' }}
             >
-              <div className="text-[9px] leading-[1.42] space-y-2.5 text-justify text-slate-900">
-                <div className="font-black text-xs border-b border-black pb-1 mb-2 uppercase">
-                  Offizielle Fußnoten und Hinweise zur Lieferantenerklärung (IHK-Organisation)
+              <div className="border border-slate-300 rounded-xl overflow-hidden">
+                <div className="bg-[#a80000] text-white py-1.5 px-4 font-extrabold text-[10px] uppercase tracking-wider">
+                  OFFIZIELLE FUßNOTEN UND HINWEISE ZUR LIEFERANTENERKLÄRUNG (IHK-ORGANISATION)
                 </div>
-                <p><strong>(1)</strong> Sind nur einige der aufgeführten Waren betroffen, so sind sie eindeutig zu kennzeichnen; auf diese Kennzeichnung ist mit folgendem Vermerk hinzuweisen: &bdquo;... dass die in diesem Dokument aufgeführten und ... gekennzeichneten Waren ...&ldquo;. Werden in der Sendung Waren mit und ohne Präferenzursprungseigenschaft geliefert, sind die einzelnen Warenpositionen eindeutig zu kennzeichnen.</p>
-                <p><strong>(2)</strong> Der Gemeinschaft, der Türkei oder eines Staates, einer Staatengruppe oder eines Gebietes nach Artikel 44 Buchstabe a. Für Ursprungswaren der Europäischen Gemeinschaft ist &bdquo;Europäische Gemeinschaft&ldquo; oder &bdquo;EEC&ldquo;/&bdquo;CEE&ldquo;/&bdquo;CE&ldquo; anzugeben. Im Rahmen der Pan-Euro-Med-Kumulationszone — beinhaltet die EU-Staaten, Ägypten, Algerien, Färöer, Island, Israel, Jordanien, Libanon, Liechtenstein, Marokko, Norwegen, besetzte palästinensische Gebiete, Schweiz, Syrien, Türkei und Tunesien — können auch diese Ursprungsländer genannt werden.</p>
-                <p><strong>(3)</strong> Dem betreffenden Staat, der betreffenden Staatengruppe oder dem betreffenden Gebiet nach Artikel 44 Buchstabe a. Hier werden die Länder, Ländergruppen oder Gebiete eingetragen, mit denen die Europäische Gemeinschaft bzw. die Türkei Präferenzabkommen geschlossen hat: Island (IS), Liechtenstein (LI), Norwegen (NO), Schweiz (CH), Türkei (TR), Ägypten (EG), Algerien (DZ), Färöer (FO), Israel (IL), Jordanien (JO), Libanon (LB), Marokko (MA), Palästinensische Gebiete (PS), Tunesien (TN).</p>
-                <p><strong>(4)</strong> Gegebenenfalls ausfüllen bzw. streichen. Sofern Angaben zur Kumulierung nicht erforderlich sind, ist es aus Sicht der deutschen Zollverwaltung nicht zu beanstanden, wenn der Kumulierungsvermerk in der Lieferantenerklärung nicht abgedruckt ist.</p>
-                <p><strong>(5)</strong> Ort und Datum. / <strong>(6)</strong> Name und Stellung im Unternehmen.</p>
-                <p><strong>(7)</strong> Unterschrift. DV-technisch erstellte Lieferantenerklärungen werden auch ohne Unterschrift anerkannt, sofern darin die verantwortliche natürliche oder juristische Person namentlich genannt ist. Nach Artikel 48 des Beschlusses muß sich der Lieferant gegenüber dem Käufer dann aber schriftlich zur Übernahme der vollen Haftung für jede Lieferantenerklärung verpflichten, in der er so ausgewiesen wird, als hätte er sie handschriftlich unterzeichnet. Die Lieferantenerklärung ist ein wichtiges Informations- und Nachweispapier, mit der ein Lieferant seinem Kunden Angaben über die Ursprungseigenschaft von Waren macht. Sie dient als Nachweis für die Ausstellung eines Präferenznachweises (EUR.1, EUR-MED bzw. Ursprungserklärung).</p>
+                <div className="p-4 text-[9px] leading-[1.48] space-y-2.5 text-justify text-slate-900">
+                  <p><strong>(1)</strong> Sind nur einige der aufgeführten Waren betroffen, so sind sie eindeutig zu kennzeichnen; auf diese Kennzeichnung ist mit folgendem Vermerk hinzuweisen: &bdquo;... dass die in diesem Dokument aufgeführten und ... gekennzeichneten Waren ...&ldquo;. Werden in der Sendung Waren mit und ohne Präferenzursprungseigenschaft geliefert, sind die einzelnen Warenpositionen eindeutig zu kennzeichnen.</p>
+                  <p><strong>(2)</strong> Der Gemeinschaft, der Türkei oder eines Staates, einer Staatengruppe oder eines Gebietes nach Artikel 44 Buchstabe a. Für Ursprungswaren der Europäischen Gemeinschaft ist &bdquo;Europäische Gemeinschaft&ldquo; oder &bdquo;EEC&ldquo;/&bdquo;CEE&ldquo;/&bdquo;CE&ldquo; anzugeben. Im Rahmen der Pan-Euro-Med-Kumulationszone — beinhaltet die EU-Staaten, Ägypten, Algerien, Färöer, Island, Israel, Jordanien, Libanon, Liechtenstein, Marokko, Norwegen, besetzte palästinensische Gebiete, Schweiz, Syrien, Türkei und Tunesien — können auch diese Ursprungsländer genannt werden.</p>
+                  <p><strong>(3)</strong> Dem betreffenden Staat, der betreffenden Staatengruppe oder dem betreffenden Gebiet nach Artikel 44 Buchstabe a. Hier werden die Länder, Ländergruppen oder Gebiete eingetragen, mit denen die Europäische Gemeinschaft bzw. die Türkei Präferenzabkommen geschlossen hat: Island (IS), Liechtenstein (LI), Norwegen (NO), Schweiz (CH), Türkei (TR), Ägypten (EG), Algerien (DZ), Färöer (FO), Israel (IL), Jordanien (JO), Libanon (LB), Marokko (MA), Palästinensische Gebiete (PS), Tunesien (TN).</p>
+                  <p><strong>(4)</strong> Gegebenenfalls ausfüllen bzw. streichen. Sofern Angaben zur Kumulierung nicht erforderlich sind, ist es aus Sicht der deutschen Zollverwaltung nicht zu beanstanden, wenn der Kumulierungsvermerk in der Lieferantenerklärung nicht abgedruckt ist.</p>
+                  <p><strong>(5)</strong> Ort und Datum. &nbsp;/&nbsp; <strong>(6)</strong> Name und Stellung im Unternehmen.</p>
+                  <p><strong>(7)</strong> Unterschrift. DV-technisch erstellte Lieferantenerklärungen werden auch ohne Unterschrift anerkannt, sofern darin die verantwortliche natürliche oder juristische Person namentlich genannt ist. Nach Artikel 48 des Beschlusses muß sich der Lieferant gegenüber dem Käufer dann aber schriftlich zur Übernahme der vollen Haftung für jede Lieferantenerklärung verpflichten, in der er so ausgewiesen wird, als hätte er sie handschriftlich unterzeichnet. Die Lieferantenerklärung dient als Nachweis für die Ausstellung eines Präferenznachweises (EUR.1, EUR-MED bzw. Ursprungserklärung).</p>
+                </div>
               </div>
 
-              <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-[8.5px] text-slate-600 font-semibold">
-                <span>{exporter?.name} — Offizielle Fußnoten (1-7)</span>
-                <span>Sayfa {totalPageCount} / {totalPageCount}</span>
-              </div>
+              <CorporateMiniFooter pageNum={totalPageCount} />
             </div>
           )}
         </div>
@@ -3063,7 +3284,7 @@
     }
 
     // =========================================================================
-    // YILLIK SUPPLIER DECLARATION YÖNETİM VE OTOMATİK ÇIKTI MODÜLÜ
+    // YILLIK SUPPLIER DECLARATION YÖNETİM VE PORTAL A4 BASKI MODÜLÜ
     // =========================================================================
     function AnnualSupplierDeclarationManager({ data = [], customers = [], exporter }) {
       const getYearOf = (chk) => {
@@ -3091,9 +3312,16 @@
 
       const [selectedCustomerId, setSelectedCustomerId] = useState(() => customersWithCounts[0]?.id || '');
       const [selectedYear, setSelectedYear] = useState(() => String(availableYears[0] || new Date().getFullYear()));
-      const [formatType, setFormatType] = useState('anhangV'); // 'anhangV' (Flottweg 1/2006) | 'eu833' (Weparon/Castpro Rusya Demir-Çelik)
+      const [dateFrom, setDateFrom] = useState('');
+      const [dateTo, setDateTo] = useState('');
+      const [excludedIds, setExcludedIds] = useState([]);
+      const [showInvoiceSelector, setShowInvoiceSelector] = useState(false);
+
+      const [formatType, setFormatType] = useState('anhangV');
       const [showStamp, setShowStamp] = useState(true);
       const [includeFootnotes, setIncludeFootnotes] = useState(true);
+      const [cumulationApplied, setCumulationApplied] = useState(false);
+      const [cumulationCountries, setCumulationCountries] = useState('');
       const [declDate, setDeclDate] = useState(() => formatDateTR(new Date().toISOString().split('T')[0]).replace(/-/g, '.'));
       const [placeText, setPlaceText] = useState('KOCAELİ-Körfez/TÜRKİYE');
       const [signatoriesText, setSignatoriesText] = useState(() => exporter?.contactPerson || 'Ahmet KIRIMTAYYIF | Necmi FİLİZGÖK');
@@ -3106,44 +3334,112 @@
         [customers, selectedCustomerId]
       );
 
-      const filteredChecklists = useMemo(() => {
-        return data.filter(chk => {
-          if (selectedCustomerId && chk.customerId !== selectedCustomerId) return false;
-          if (selectedYear !== 'ALL' && String(getYearOf(chk)) !== selectedYear) return false;
-          return true;
-        });
-      }, [data, selectedCustomerId, selectedYear]);
+      // Tarih ve yıl filtresine uyan tüm müşteri faturaları
+      const candidateChecklists = useMemo(() => {
+        return data
+          .filter(chk => {
+            if (selectedCustomerId && chk.customerId !== selectedCustomerId) return false;
+            if (selectedYear !== 'ALL' && String(getYearOf(chk)) !== selectedYear) return false;
+            if (dateFrom && chk.checklistDate && chk.checklistDate < dateFrom) return false;
+            if (dateTo && chk.checklistDate && chk.checklistDate > dateTo) return false;
+            return true;
+          })
+          .sort((a, b) => String(a.checklistDate || '').localeCompare(String(b.checklistDate || '')));
+      }, [data, selectedCustomerId, selectedYear, dateFrom, dateTo]);
 
-      const defaultEuOrderLine = `ALL DELIVERIES / ORDERS IN ${selectedYear === 'ALL' ? new Date().getFullYear() : selectedYear} (${filteredChecklists.length} Shipments)`;
-      const defaultEuHsNote = `${selectedCustomer?.htsNo || '73.25.99.90.00.00'} is not of Russian origin`;
+      // Hariç tutulanlar çıkarıldıktan sonra beyana giren faturalar
+      const activeChecklists = useMemo(
+        () => candidateChecklists.filter(c => !excludedIds.includes(c.id)),
+        [candidateChecklists, excludedIds]
+      );
+
+      const defaultEuOrderLine = `ALL DELIVERIES & PURCHASE ORDERS IN ${selectedYear === 'ALL' ? new Date().getFullYear() : selectedYear} (${activeChecklists.length} Shipments)`;
+      const defaultEuHsNote = `HS / Customs Tariff Code ${selectedCustomer?.htsNo || '73.25.99.90.00.00'} is not of Russian origin`;
+
+      const renderedPages = formatType === 'anhangV' ? (
+        <CustomsUnionAnhangVPages
+          checklists={activeChecklists}
+          exporter={exporter}
+          customer={selectedCustomer}
+          tariffNoText={customTariff || selectedCustomer?.htsNo || '7325 99 90 00 00'}
+          placeText={placeText}
+          declDateText={declDate}
+          signatoriesText={signatoriesText}
+          cumulationApplied={cumulationApplied}
+          cumulationCountries={cumulationCountries}
+          includeFootnotes={includeFootnotes}
+          showStamp={showStamp}
+        />
+      ) : (
+        <EuSanctionsSupplierDeclPage
+          exporter={exporter}
+          customer={selectedCustomer}
+          orderLineText={customOrderLine !== '' ? customOrderLine : defaultEuOrderLine}
+          hsNoteText={customHsNote !== '' ? customHsNote : defaultEuHsNote}
+          declDateText={declDate}
+          signatoriesText={signatoriesText}
+          showStamp={showStamp}
+        />
+      );
 
       return (
-        <div className="space-y-5 pb-10 annual-supdecl-print-scope">
+        <div className="space-y-5 pb-10">
+          {/* YAZDIRMA SIRASINDA #root'U GİZLEYİP SADECE TEMİZ A4 PORTAL SAYFALARINI BASAR */}
           <style>{`
+            .supdecl-print-portal { display: none; }
             @media print {
               @page { size: A4 portrait !important; margin: 5mm !important; }
-              #root, #root > div, #root > div > div, main {
-                height: auto !important;
-                overflow: visible !important;
+              #root { display: none !important; }
+              .supdecl-print-portal {
                 display: block !important;
-                padding: 0 !important;
-                margin: 0 !important;
+                width: 100% !important;
                 background: #ffffff !important;
               }
-              aside, header, .no-print { display: none !important; }
             }
           `}</style>
 
-          {/* ÜST KONTROL VE SEÇİM PANELİ */}
-          <div className="no-print bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-              <div className="flex flex-wrap items-center gap-3">
-                <div>
-                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Müşteri Seçimi *</label>
+          {/* KURUMSAL DETAYLI KONTROL VE FİLTRE PANELİ */}
+          <div className="no-print bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="bg-slate-900 text-white px-4 py-2.5 flex flex-wrap justify-between items-center gap-3">
+              <div className="flex items-center gap-2">
+                <Icon name="shield-check" className="w-5 h-5 text-emerald-400" />
+                <span className="font-extrabold text-sm tracking-wide">YILLIK / DÖNEMSEL SUPPLIER DECLARATION OLUŞTURUCU</span>
+                <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] px-2.5 py-0.5 rounded-full font-bold ml-2">
+                  {activeChecklists.length} / {candidateChecklists.length} Sevkiyat Seçili
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                {exporter?.stamp && (
+                  <label className="flex items-center gap-1.5 cursor-pointer bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 px-3 py-1.5 rounded-lg border border-amber-400/40 text-xs font-extrabold transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={showStamp}
+                      onChange={e => setShowStamp(e.target.checked)}
+                      className="w-3.5 h-3.5 accent-amber-500"
+                    />
+                    Kaşe / İmza Bas
+                  </label>
+                )}
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-colors"
+                >
+                  <Printer size={15} /> A4 Yazdır / PDF Kaydet
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 space-y-3.5 text-xs">
+              {/* 1. Satır: Müşteri, Yıl, Tarih Aralığı ve Belge Şablonu */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+                <div className="lg:col-span-4">
+                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-1">Müşteri (Consignee) *</label>
                   <select
                     value={selectedCustomerId}
-                    onChange={e => { setSelectedCustomerId(e.target.value); setCustomTariff(''); }}
-                    className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-blue-900 bg-blue-50/50 outline-none min-w-[240px]"
+                    onChange={e => { setSelectedCustomerId(e.target.value); setCustomTariff(''); setExcludedIds([]); }}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-blue-900 bg-blue-50/40 outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     {customersWithCounts.map(c => (
                       <option key={c.id} value={c.id}>
@@ -3153,158 +3449,188 @@
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Beyan Yılı</label>
+                <div className="lg:col-span-2">
+                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-1">Beyan Yılı</label>
                   <select
                     value={selectedYear}
-                    onChange={e => setSelectedYear(e.target.value)}
-                    className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-slate-800 bg-white outline-none"
+                    onChange={e => { setSelectedYear(e.target.value); setExcludedIds([]); }}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-slate-800 bg-white outline-none"
                   >
                     {availableYears.map(yr => (
-                      <option key={yr} value={String(yr)}>{yr} Yılı ({data.filter(d => (!selectedCustomerId || d.customerId === selectedCustomerId) && getYearOf(d) === yr).length} Fatura)</option>
+                      <option key={yr} value={String(yr)}>{yr} Yılı</option>
                     ))}
                     <option value="ALL">Tüm Yıllar</option>
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Belge Şablonu / Formatı</label>
-                  <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-300 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setFormatType('anhangV')}
-                      className={`px-3 py-1 rounded-md font-extrabold transition-colors ${
-                        formatType === 'anhangV' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-black'
-                      }`}
-                    >
-                      📑 Anhang V (1/2006 Fatura & Kalem Listeli)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFormatType('eu833')}
-                      className={`px-3 py-1 rounded-md font-extrabold transition-colors ${
-                        formatType === 'eu833' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-black'
-                      }`}
-                    >
-                      🇪🇺 AB 833/2014 (12 Aylık Rusya Demir-Çelik Beyanı)
-                    </button>
-                  </div>
+                <div className="lg:col-span-2">
+                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-1">Başlangıç Tarihi</label>
+                  <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold outline-none" />
+                </div>
+
+                <div className="lg:col-span-2">
+                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-1">Bitiş Tarihi</label>
+                  <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)} className="w-full px-2 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold outline-none" />
+                </div>
+
+                <div className="lg:col-span-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowInvoiceSelector(!showInvoiceSelector)}
+                    className="w-full px-3 py-2 border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 rounded-lg text-xs font-extrabold transition-colors"
+                  >
+                    📋 Faturaları Seç ({activeChecklists.length})
+                  </button>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2.5">
-                {exporter?.stamp && (
-                  <label className="flex items-center gap-1.5 cursor-pointer bg-amber-50 hover:bg-amber-100 text-amber-900 px-3 py-2 rounded-lg border border-amber-300 text-xs font-extrabold shadow-sm">
-                    <input
-                      type="checkbox"
-                      checked={showStamp}
-                      onChange={e => setShowStamp(e.target.checked)}
-                      className="w-4 h-4 accent-amber-600"
-                    />
-                    Kaşe / İmza Bas
-                  </label>
-                )}
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-colors"
-                >
-                  <Printer size={16} /> Yazdır / PDF Kaydet
-                </button>
-              </div>
-            </div>
-
-            {/* Düzenlenebilir Belge Detayları */}
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <div className="flex items-center gap-1.5">
-                <span className="font-bold text-slate-600">Tarih:</span>
-                <input type="text" value={declDate} onChange={e => setDeclDate(e.target.value)} className="px-2.5 py-1 border border-slate-300 rounded font-bold w-28 outline-none" />
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <span className="font-bold text-slate-600">Yetkili İsim(ler):</span>
-                <input type="text" value={signatoriesText} onChange={e => setSignatoriesText(e.target.value)} placeholder="Ahmet KIRIMTAYYIF | Necmi FİLİZGÖK" className="px-2.5 py-1 border border-slate-300 rounded font-bold w-64 outline-none" />
-              </div>
-
-              {formatType === 'anhangV' ? (
-                <>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-bold text-slate-600">Yer:</span>
-                    <input type="text" value={placeText} onChange={e => setPlaceText(e.target.value)} className="px-2.5 py-1 border border-slate-300 rounded font-bold w-48 outline-none" />
+              {/* Tıklayınca Açılan Fatura Seçme / Hariç Tutma Paneli */}
+              {showInvoiceSelector && (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                  <div className="flex justify-between items-center">
+                    <span className="font-extrabold text-slate-700 text-[11px]">BEYANA DAHİL EDİLECEK FATURALARI SEÇİN:</span>
+                    <div className="flex gap-2">
+                      <button type="button" onClick={() => setExcludedIds([])} className="text-[11px] font-bold text-blue-600 hover:underline">Tümünü Seç</button>
+                      <button type="button" onClick={() => setShowInvoiceSelector(false)} className="text-[11px] font-bold text-slate-500 hover:underline">Gizle</button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-bold text-slate-600">GTİP (Customs Tariff):</span>
-                    <input
-                      type="text"
-                      value={customTariff}
-                      onChange={e => setCustomTariff(e.target.value)}
-                      placeholder={selectedCustomer?.htsNo || '7325 99 90 00 00'}
-                      className="px-2.5 py-1 border border-slate-300 rounded font-mono font-bold w-40 outline-none"
-                    />
+                  <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto">
+                    {candidateChecklists.map(chk => {
+                      const isIncluded = !excludedIds.includes(chk.id);
+                      return (
+                        <label
+                          key={chk.id}
+                          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-bold cursor-pointer transition-colors ${
+                            isIncluded ? 'bg-white border-blue-300 text-blue-950 shadow-sm' : 'bg-slate-100 border-slate-200 text-slate-400 line-through'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isIncluded}
+                            onChange={() =>
+                              setExcludedIds(prev => isIncluded ? [...prev, chk.id] : prev.filter(id => id !== chk.id))
+                            }
+                            className="accent-blue-600"
+                          />
+                          <span>{chk.invoiceNumber}</span>
+                          <span className="text-[10px] font-normal text-slate-500">({formatDateTR(chk.checklistDate)})</span>
+                        </label>
+                      );
+                    })}
                   </div>
-                  <label className="flex items-center gap-1.5 font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded border border-slate-200 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={includeFootnotes}
-                      onChange={e => setIncludeFootnotes(e.target.checked)}
-                      className="accent-indigo-600"
-                    />
-                    IHK Dipnot Sayfasını (1-7) Ekle
-                  </label>
-                </>
-              ) : (
-                <>
-                  <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
-                    <span className="font-bold text-slate-600 whitespace-nowrap">Sipariş / Kapsam Satırı:</span>
-                    <input
-                      type="text"
-                      value={customOrderLine}
-                      onChange={e => setCustomOrderLine(e.target.value)}
-                      placeholder={defaultEuOrderLine}
-                      className="w-full px-2.5 py-1 border border-slate-300 rounded font-semibold outline-none"
-                    />
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
-                    <span className="font-bold text-slate-600 whitespace-nowrap">GTİP / Ek Not:</span>
-                    <input
-                      type="text"
-                      value={customHsNote}
-                      onChange={e => setCustomHsNote(e.target.value)}
-                      placeholder={defaultEuHsNote}
-                      className="w-full px-2.5 py-1 border border-slate-300 rounded font-semibold outline-none"
-                    />
-                  </div>
-                </>
+                </div>
               )}
+
+              {/* 2. Satır: Şablon Seçimi ve Resmi Beyan Parametreleri */}
+              <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center gap-3">
+                <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-300">
+                  <button
+                    type="button"
+                    onClick={() => setFormatType('anhangV')}
+                    className={`px-3 py-1.5 rounded-md font-extrabold transition-colors ${
+                      formatType === 'anhangV' ? 'bg-[#0047b3] text-white shadow-sm' : 'text-slate-600 hover:text-black'
+                    }`}
+                  >
+                    📑 Anhang V (1/2006 EG-Türkei Fatura &amp; Kalem Listeli)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFormatType('eu833')}
+                    className={`px-3 py-1.5 rounded-md font-extrabold transition-colors ${
+                      formatType === 'eu833' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-black'
+                    }`}
+                  >
+                    🇪🇺 AB 833/2014 (12 Aylık Rusya Demir-Çelik Beyanı)
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold text-slate-600">Beyan Tarihi:</span>
+                  <input type="text" value={declDate} onChange={e => setDeclDate(e.target.value)} className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold w-28 outline-none" />
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
+                  <span className="font-bold text-slate-600 whitespace-nowrap">Yetkili İsim / Unvan:</span>
+                  <input type="text" value={signatoriesText} onChange={e => setSignatoriesText(e.target.value)} className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold outline-none" />
+                </div>
+              </div>
+
+              {/* 3. Satır: Şablona Özel Detay Alanları */}
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                {formatType === 'anhangV' ? (
+                  <>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-slate-600">Düzenleme Yeri:</span>
+                      <input type="text" value={placeText} onChange={e => setPlaceText(e.target.value)} className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-bold w-48 outline-none" />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-slate-600">GTİP (Customs Tariff):</span>
+                      <input
+                        type="text"
+                        value={customTariff}
+                        onChange={e => setCustomTariff(e.target.value)}
+                        placeholder={selectedCustomer?.htsNo || '7325 99 90 00 00'}
+                        className="px-2.5 py-1.5 border border-slate-300 rounded-lg font-mono font-bold w-40 outline-none"
+                      />
+                    </div>
+                    <label className="flex items-center gap-1.5 font-bold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 cursor-pointer">
+                      <input type="checkbox" checked={cumulationApplied} onChange={e => setCumulationApplied(e.target.checked)} className="accent-blue-600" />
+                      Kümülasyon Uygulandı
+                    </label>
+                    {cumulationApplied && (
+                      <input
+                        type="text"
+                        value={cumulationCountries}
+                        onChange={e => setCumulationCountries(e.target.value)}
+                        placeholder="Ülke adı (örn: European Union)"
+                        className="px-2.5 py-1.5 border border-blue-300 rounded-lg font-bold w-48 outline-none"
+                      />
+                    )}
+                    <label className="flex items-center gap-1.5 font-bold text-slate-700 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200 cursor-pointer">
+                      <input type="checkbox" checked={includeFootnotes} onChange={e => setIncludeFootnotes(e.target.checked)} className="accent-indigo-600" />
+                      IHK Resmi Dipnot Sayfasını (1-7) Ekle
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center gap-1.5 flex-1 min-w-[240px]">
+                      <span className="font-bold text-slate-600 whitespace-nowrap">Kapsam / Sipariş Satırı:</span>
+                      <input
+                        type="text"
+                        value={customOrderLine}
+                        onChange={e => setCustomOrderLine(e.target.value)}
+                        placeholder={defaultEuOrderLine}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-semibold outline-none"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5 flex-1 min-w-[240px]">
+                      <span className="font-bold text-slate-600 whitespace-nowrap">GTİP / Ek Açıklama:</span>
+                      <input
+                        type="text"
+                        value={customHsNote}
+                        onChange={e => setCustomHsNote(e.target.value)}
+                        placeholder={defaultEuHsNote}
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-semibold outline-none"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
-          {/* A4 ÖNİZLEME VE BASKI ALANI */}
-          <div className="bg-slate-300 p-6 rounded-xl print-container">
-            {formatType === 'anhangV' ? (
-              <CustomsUnionAnhangVPages
-                checklists={filteredChecklists}
-                exporter={exporter}
-                customer={selectedCustomer}
-                tariffNoText={customTariff || selectedCustomer?.htsNo || '7325 99 90 00 00'}
-                placeText={placeText}
-                declDateText={declDate}
-                signatoriesText={signatoriesText}
-                includeFootnotes={includeFootnotes}
-                showStamp={showStamp}
-              />
-            ) : (
-              <EuSanctionsSupplierDeclPage
-                exporter={exporter}
-                customer={selectedCustomer}
-                orderLineText={customOrderLine !== '' ? customOrderLine : defaultEuOrderLine}
-                hsNoteText={customHsNote !== '' ? customHsNote : defaultEuHsNote}
-                declDateText={declDate}
-                signatoriesText={signatoriesText}
-                showStamp={showStamp}
-              />
-            )}
+          {/* EKRAN A4 ÖNİZLEME ALANI */}
+          <div className="no-print bg-slate-300 p-6 rounded-xl overflow-x-auto">
+            {renderedPages}
           </div>
+
+          {/* YAZDIRMA PORTALI (KESİLMEYEN ÇOK SAYFALI A4 ÇIKTI KATMANI) */}
+          {ReactDOM.createPortal(
+            <div className="supdecl-print-portal font-sans">
+              {renderedPages}
+            </div>,
+            document.body
+          )}
         </div>
       );
     }
@@ -8087,15 +8413,15 @@
               })()}
 
               {/* ========================================================================= */}
-              {/* 9. İHRACAT BAŞINA SUPPLIER DECLARATION (EU 833/2014 & ANHANG V SEÇENEKLİ) */}
+              {/* 9. İHRACAT BAŞINA SUPPLIER DECLARATION (KURUMSAL A4 TASARIM)              */}
               {/* ========================================================================= */}
               {activeTab === 'supplierDecl' && (
-                <div className="space-y-4">
-                  {/* Yazdırırken Gizlenen Hızlı Şablon ve Not Ayar Çubuğu */}
-                  <div className="no-print bg-white max-w-[210mm] mx-auto rounded-xl p-3.5 shadow border border-slate-300 space-y-2.5 text-xs">
+                <div>
+                  {/* Yazdırırken Gizlenen Kurumsal Şablon ve Detay Kontrol Çubuğu */}
+                  <div className="no-print bg-white max-w-[210mm] mx-auto mb-4 rounded-xl p-3.5 shadow border border-slate-300 space-y-2.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-slate-700">Beyan Türü:</span>
+                        <span className="font-extrabold text-slate-700 uppercase">Beyan Şablonu:</span>
                         <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-300">
                           <button
                             type="button"
@@ -8110,79 +8436,76 @@
                             type="button"
                             onClick={() => setSupDeclType('anhangV')}
                             className={`px-3 py-1 rounded-md font-extrabold transition-colors ${
-                              supDeclType === 'anhangV' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-black'
+                              supDeclType === 'anhangV' ? 'bg-[#0047b3] text-white shadow-sm' : 'text-slate-600 hover:text-black'
                             }`}
                           >
-                            📑 Anhang V (1/2006 Menşe & Fatura Kalemli)
+                            📑 Anhang V (1/2006 Menşe &amp; Fatura Kalemli)
                           </button>
                         </div>
                       </div>
-                      <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded border border-amber-200">
-                        💡 Sağ üstteki "Kaşe" kutucuğu ile kaşe/imzayı açıp kapatabilirsiniz.
-                      </span>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5">
                         <span className="font-bold text-slate-600">Yetkili İsim(ler):</span>
                         <input
                           type="text"
                           value={supDeclSignatories}
                           onChange={e => setSupDeclSignatories(e.target.value)}
-                          className="px-2 py-1 border border-slate-300 rounded font-bold w-56 outline-none"
+                          className="px-2.5 py-1 border border-slate-300 rounded-lg font-bold w-60 outline-none focus:border-blue-500"
                         />
                       </div>
+                    </div>
 
+                    <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
                       {supDeclType === 'eu833' ? (
                         <>
-                          <div className="flex items-center gap-1 flex-1 min-w-[180px]">
-                            <span className="font-bold text-slate-600 whitespace-nowrap">Sipariş Satırı:</span>
+                          <div className="flex items-center gap-1.5 flex-1 min-w-[200px]">
+                            <span className="font-bold text-slate-600 whitespace-nowrap">Sipariş / Fatura Satırı:</span>
                             <input
                               type="text"
                               value={supDeclOrderLine}
                               onChange={e => setSupDeclOrderLine(e.target.value)}
-                              className="w-full px-2 py-1 border border-slate-300 rounded font-semibold outline-none"
+                              className="w-full px-2.5 py-1 border border-slate-300 rounded-lg font-semibold outline-none focus:border-blue-500"
                             />
                           </div>
-                          <div className="flex items-center gap-1 flex-1 min-w-[200px]">
-                            <span className="font-bold text-slate-600 whitespace-nowrap">GTİP / Ek Not:</span>
+                          <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
+                            <span className="font-bold text-slate-600 whitespace-nowrap">GTİP / Ek Açıklama:</span>
                             <input
                               type="text"
                               value={supDeclHsNote}
                               onChange={e => setSupDeclHsNote(e.target.value)}
-                              placeholder="Örn: this is return packaging, and 73.25.99... is not of Russian origin"
-                              className="w-full px-2 py-1 border border-slate-300 rounded font-semibold outline-none"
+                              placeholder="Örn: 73.25.99.90.00.00 is not of Russian origin"
+                              className="w-full px-2.5 py-1 border border-slate-300 rounded-lg font-semibold outline-none focus:border-blue-500"
                             />
                           </div>
                         </>
                       ) : (
                         <>
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1.5">
                             <span className="font-bold text-slate-600">Yer:</span>
                             <input
                               type="text"
                               value={supDeclPlace}
                               onChange={e => setSupDeclPlace(e.target.value)}
-                              className="px-2 py-1 border border-slate-300 rounded font-bold w-44 outline-none"
+                              className="px-2.5 py-1 border border-slate-300 rounded-lg font-bold w-48 outline-none"
                             />
                           </div>
-                          <div className="flex items-center gap-1">
-                            <span className="font-bold text-slate-600">GTİP:</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-slate-600">GTİP (Tariff No):</span>
                             <input
                               type="text"
                               value={supDeclTariff}
                               onChange={e => setSupDeclTariff(e.target.value)}
-                              className="px-2 py-1 border border-slate-300 rounded font-mono font-bold w-36 outline-none"
+                              className="px-2.5 py-1 border border-slate-300 rounded-lg font-mono font-bold w-40 outline-none"
                             />
                           </div>
-                          <label className="flex items-center gap-1 font-bold text-slate-700 cursor-pointer">
+                          <label className="flex items-center gap-1.5 font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 cursor-pointer">
                             <input
                               type="checkbox"
                               checked={supDeclFootnotes}
                               onChange={e => setSupDeclFootnotes(e.target.checked)}
                               className="accent-indigo-600"
                             />
-                            IHK Dipnot (1-7)
+                            IHK Resmi Dipnot Sayfasını (1-7) Ekle
                           </label>
                         </>
                       )}
