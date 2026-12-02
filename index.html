@@ -914,6 +914,7 @@
                         <TabButton active={activeTab === 'proformas'} onClick={() => setActiveTab('proformas')} icon={<FileText className="w-5 h-5 text-rose-600" />} label="Proforma Fatura (Sipariş/Avans)" />
                         <TabButton active={activeTab === 'checklists'} onClick={() => setActiveTab('checklists')} icon={<FileSpreadsheet />} label="Check List / Evrak" />
                         <TabButton active={activeTab === 'analytics'} onClick={() => setActiveTab('analytics')} icon={<Icon name="bar-chart-3" className="w-5 h-5 text-amber-600" />} label="Firma Satış Analizi" />
+                        <TabButton active={activeTab === 'supplierDecl'} onClick={() => setActiveTab('supplierDecl')} icon={<Icon name="shield-check" className="w-5 h-5 text-emerald-600" />} label="Yıllık Supplier Declaration" />
                       </div>
                     </div>
 
@@ -1004,14 +1005,21 @@
                         }}
                       />
                     )}
-                    {activeTab === 'analytics' && (
+                   {activeTab === 'analytics' && (
                       <SalesAnalyticsManager
                         data={currentChecklists}
                         customers={currentCustomers}
                         exporter={selectedExporter}
                       />
                     )}
-                  </main>
+                    {activeTab === 'supplierDecl' && (
+                      <AnnualSupplierDeclarationManager
+                        data={currentChecklists}
+                        customers={currentCustomers}
+                        exporter={selectedExporter}
+                      />
+                    )}
+                  </main> 
                 </div>
               )
             ) : (
@@ -2549,6 +2557,753 @@
               </div>
             </div>
 
+          </div>
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // SUPPLIER DECLARATION ORTAK A4 BELGE BİLEŞENLERİ (TEK İHRACAT & YILLIK UYUMLU)
+    // =========================================================================
+
+    // FORMAT 1: AB 833/2014 (Rusya Demir-Çelik Yaptırım Beyanı - WEPARON / CASTPRO A4 Formatı)
+    function EuSanctionsSupplierDeclPage({
+      exporter,
+      customer,
+      orderLineText,
+      hsNoteText,
+      declDateText,
+      signatoriesText,
+      showStamp
+    }) {
+      const signatories = String(signatoriesText || '')
+        .split(/[|/\n]+/)
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      return (
+        <div
+          className="exporter-theme-scope bg-white p-10 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
+          style={{ width: '210mm', height: '287mm', minHeight: '287mm' }}
+        >
+          <ExporterThemeStyle color={exporter?.themeColor} />
+
+          <div>
+            {/* Üst Logo (Varsa) ve Başlık */}
+            <div className="flex flex-col items-center mb-6">
+              {exporter?.logo && (
+                <img src={exporter.logo} alt="Exporter Logo" className="h-16 max-w-[220px] object-contain mb-4" />
+              )}
+              <h1 className="text-xl font-black tracking-wider uppercase text-black border-b-2 border-black pb-1">
+                SUPPLIER DECLARATION
+              </h1>
+            </div>
+
+            {/* Ana Beyan Gövdesi */}
+            <div className="text-[13px] leading-[1.65] text-black space-y-4 mt-4">
+              <p>
+                I, the undersigned, declare that products that{' '}
+                <strong className="font-extrabold uppercase">{exporter?.name || 'EXPORTER'}</strong>{' '}
+                supplies to{' '}
+                <strong className="font-extrabold">{customer?.name || 'CUSTOMER'}</strong>
+              </p>
+
+              {(orderLineText || hsNoteText) && (
+                <div className="py-2 px-3.5 bg-slate-50 border-l-4 border-[#0047b3] rounded-r-lg space-y-1">
+                  {orderLineText && (
+                    <div className="font-extrabold text-[12.5px] text-black">
+                      {orderLineText}
+                    </div>
+                  )}
+                  {hsNoteText && (
+                    <div className="font-semibold text-[12px] text-slate-800">
+                      {hsNoteText}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <ul className="list-disc pl-6 space-y-3 font-medium">
+                <li>
+                  do not incorporate iron and/or steel products originating in Russia.
+                </li>
+                <li>
+                  do not contain certain iron and/or steel products, directly or indirectly, that are restricted for import into the EU, or any other country, including, but not limited to, pursuant to, the following regulations:
+                  <ul className="list-[circle] pl-7 mt-2 space-y-1">
+                    <li>
+                      Annex XVII, as per article 3g of (EU) Council Regulation No 833/2014 concerning <em>&lsquo;restrictive measures in view of Russia&rsquo;s actions destabilising the situation in Ukraine&rsquo;</em>; and
+                    </li>
+                  </ul>
+                </li>
+                <li>
+                  do not contain products that are processed in a third country and contain iron and/or steel products, directly or indirectly, that are referenced in the foregoing.
+                </li>
+              </ul>
+
+              <p className="pt-2">
+                I understand that this Declaration may be disclosed to customs authorities or other governmental entities, and I undertake to make available to the customs authorities or other governmental entities any further supporting documents they require related to the topic of this Declaration.
+              </p>
+
+              <p className="font-bold">
+                This declaration is valid for 12 months from the date it was signed.
+              </p>
+
+              <p>
+                <strong className="font-extrabold uppercase">{exporter?.name || 'EXPORTER'}</strong> must notify{' '}
+                <strong className="font-extrabold">{customer?.name || 'CUSTOMER'}</strong> immediately if any statements in this Declaration become untrue.
+              </p>
+            </div>
+          </div>
+
+          {/* Alt Tarih, Yetkili İsimleri ve Kaşe/İmza Bloğu */}
+          <div className="pt-6 border-t border-slate-200">
+            <div className="text-[13px] font-bold mb-4">
+              Date: <span className="font-black">{declDateText}</span>
+            </div>
+
+            <div className="text-[13px] font-bold mb-3">
+              Name and position of authorized signatory:
+            </div>
+
+            <div className="flex justify-between items-end min-h-[120px] relative">
+              <div className="flex flex-wrap gap-12 text-[13px] font-extrabold text-black pt-2">
+                {signatories.length > 0 ? (
+                  signatories.map((sig, idx) => (
+                    <div key={idx} className="min-w-[160px]">
+                      <div>{sig}</div>
+                    </div>
+                  ))
+                ) : (
+                  <div>{exporter?.contactPerson || exporter?.name}</div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-center min-w-[220px] min-h-[105px]">
+                {showStamp && exporter?.stamp && (
+                  <img
+                    src={exporter.stamp}
+                    alt="Kaşe İmza"
+                    className="mix-blend-multiply opacity-95 pointer-events-none object-contain"
+                    style={{ maxWidth: '210px', maxHeight: '105px' }}
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className="mt-4 w-full text-center text-[8.5px] bg-[#e2e8f0] border border-slate-300 rounded-lg py-1.5 px-2 font-bold text-black">
+              {exporter?.name} — <span className="font-normal">{exporter?.address} Tel: {exporter?.phone}</span> — VAT ID: {exporter?.vatNo}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // FORMAT 2: Gümrük Birliği Tedarikçi Beyanı (Beschluß Nr. 1/2006 EG-Türkei - Anhang V / Flottweg Çok Sayfalı A4 Formatı)
+    function CustomsUnionAnhangVPages({
+      checklists = [],
+      exporter,
+      customer,
+      tariffNoText,
+      placeText,
+      declDateText,
+      signatoriesText,
+      cumulationApplied = false,
+      cumulationCountries = '',
+      includeFootnotes = false,
+      showStamp
+    }) {
+      const parseNum = (val) => {
+        if (typeof val === 'number') return isNaN(val) ? 0 : val;
+        if (!val) return 0;
+        let s = String(val).replace(/\s/g, '');
+        if (s.includes(',') && s.includes('.')) s = s.replace(/\./g, '').replace(',', '.');
+        else if (s.includes(',')) s = s.replace(',', '.');
+        const n = parseFloat(s);
+        return isNaN(n) ? 0 : n;
+      };
+
+      const formatDotDate = (dateStr) => {
+        if (!dateStr) return '';
+        return formatDateTR(dateStr).replace(/-/g, '.');
+      };
+
+      const effectiveTariff = (tariffNoText && tariffNoText.trim()) || customer?.htsNo || '7325 99 90 00 00';
+
+      // Faturaları kronolojik sırala ve düz satır listesine çevir (Fatura Başlığı + Kalemler)
+      const flatEntries = useMemo(() => {
+        const sorted = [...checklists].sort((a, b) => {
+          const tA = a.checklistDate ? new Date(a.checklistDate).getTime() : 0;
+          const tB = b.checklistDate ? new Date(b.checklistDate).getTime() : 0;
+          if (tA !== tB) return tA - tB;
+          return String(a.invoiceNumber || '').localeCompare(String(b.invoiceNumber || ''), undefined, { numeric: true });
+        });
+
+        const rows = [];
+        sorted.forEach(chk => {
+          const grouped = groupItemsForInvoice(chk.items || []);
+          if (grouped.length === 0) return;
+          const totalInvPcs = grouped.reduce((s, it) => s + parseNum(it.adet), 0);
+
+          rows.push({
+            type: 'invoiceHeader',
+            invDate: formatDotDate(chk.checklistDate),
+            invNo: chk.invoiceNumber || '-',
+            totalPcs: totalInvPcs
+          });
+
+          grouped.forEach(it => {
+            rows.push({
+              type: 'itemRow',
+              orderNo: String(it.sipRefNo || '').trim(),
+              partName: String(it.parcaAdi || '').trim(),
+              qty: parseNum(it.adet),
+              tariff: effectiveTariff
+            });
+          });
+        });
+        return rows;
+      }, [checklists, effectiveTariff]);
+
+      // Satırları A4 sayfalarına böl (1. Sayfa: 25 satır, Devam Sayfaları: 32 satır)
+      const FIRST_PAGE_CAPACITY = 25;
+      const NEXT_PAGE_CAPACITY = 32;
+
+      const itemPages = useMemo(() => {
+        if (flatEntries.length === 0) return [[]];
+        const pages = [];
+        let idx = 0;
+        while (idx < flatEntries.length) {
+          const cap = pages.length === 0 ? FIRST_PAGE_CAPACITY : NEXT_PAGE_CAPACITY;
+          let endIdx = Math.min(idx + cap, flatEntries.length);
+          // Sayfa sonuna tek başına fatura başlığı kalmasın, bir sonraki sayfaya aktarılsın
+          if (endIdx < flatEntries.length && flatEntries[endIdx - 1]?.type === 'invoiceHeader') {
+            endIdx = Math.max(idx + 1, endIdx - 1);
+          }
+          pages.push(flatEntries.slice(idx, endIdx));
+          idx = endIdx;
+        }
+        return pages;
+      }, [flatEntries]);
+
+      // Eğer tek sayfa ve 10 veya daha az satır varsa, Beyan & İmza bloğu aynı sayfaya sığar; fazlaysa ayrı A4 sayfasına geçer
+      const lastPageRows = itemPages[itemPages.length - 1] || [];
+      const inlineDeclarationOnLastPage = itemPages.length === 1 && lastPageRows.length <= 10;
+
+      const totalPageCount =
+        itemPages.length +
+        (inlineDeclarationOnLastPage ? 0 : 1) +
+        (includeFootnotes ? 1 : 0);
+
+      const DeclarationBlock = ({ compact = false }) => (
+        <div className={`${compact ? 'text-[9.5px] space-y-2 pt-2' : 'text-[11px] space-y-3.5 pt-2'} text-black leading-snug`}>
+          <div className="space-y-0.5">
+            <p className="font-semibold">I, the undersigned, declare that the goods listed on this document ... <span className="text-[9px]">(1)</span></p>
+            <p className="italic text-slate-700">Je soussigné déclare que les marchandises énumérées dans le présent document ... <span className="text-[9px]">(1)</span></p>
+          </div>
+
+          <div className="border-b-2 border-black pb-1 font-black text-center text-[12px] tracking-wide">
+            Ursprungserzeugnisse der Türkiye <span className="font-normal text-[9.5px]">(2)</span>
+          </div>
+
+          <div className="space-y-0.5">
+            <p className="font-bold">Sind und den Ursprungsregeln für den Präferenzverkehr mit:</p>
+            <p>Originate in <strong>Türkiye</strong> <span className="text-[9px]">(2)</span> and satisfy the rules of origin governing preferential trade with ... <span className="text-[9px]">(3)</span></p>
+            <p className="italic text-slate-700">Sont originaires de <strong>Türkiye</strong> <span className="text-[9px]">(2)</span> et satisfont aux règles d&rsquo;origine régissant les échanges préférentiels avec ... <span className="text-[9px]">(3)</span></p>
+          </div>
+
+          <div className="border border-black p-2.5 bg-slate-50/70 font-semibold text-center leading-relaxed">
+            Island (IS), Liechtenstein (LI), Norwegen (NO), Schweiz (CH),<br />
+            Ägypten (EG), Algerien (DZ), Färöer (FO), Israel (IL), Jordanien (JO), Libanon (LB), Marokko (MA), Palästinensische Gebiete (PS), Tunesien (TN),<br />
+            <strong className="font-black underline">Europäische Union</strong> <span className="text-[9px]">(3)</span>
+          </div>
+
+          <div className="font-bold">Entsprechen.</div>
+
+          <div className="space-y-1.5 border border-slate-300 rounded-lg p-2.5 bg-white">
+            <div className="font-extrabold">Er erklärt, daß die / I declare that / Je déclare que :</div>
+            <div className="flex items-start gap-2">
+              <span className="font-mono text-sm leading-none">{cumulationApplied ? '☑' : '☐'}</span>
+              <div>
+                <div>Kumulierung mit <span className="underline px-2 font-bold">{cumulationApplied ? cumulationCountries : '....................'}</span> (Name des Staates/der Staaten) angewandt worden ist.</div>
+                <div className="text-slate-600 text-[9.5px]">Cumulation applied with ........ (name of the country/countries) / Cumul appliqué avec ........</div>
+              </div>
+            </div>
+            <div className="flex items-start gap-2 pt-1">
+              <span className="font-mono text-sm leading-none font-bold">{!cumulationApplied ? '☑' : '☐'}</span>
+              <div>
+                <div className="font-bold">Kumulierung nicht angewandt worden ist. (4)</div>
+                <div className="font-semibold text-slate-700 text-[9.5px]">No cumulation applied (4) / Aucun cumul appliqué (4)</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-0.5 text-[10px]">
+            <p className="font-semibold">Er verpflichtet sich, den Zollbehörden alle von ihnen zusätzlich verlangten Belege zur Verfügung zu stellen.</p>
+            <p>I undertake to make available to the customs authorities any further supporting documents they require.</p>
+            <p className="italic text-slate-700">Je m&rsquo;engage à fournir aux autorités douanières toutes preuves complémentaires qu&rsquo;elles requièrent.</p>
+          </div>
+
+          {/* İmza, Yer/Tarih ve Kaşe Kutusu */}
+          <div className="border-2 border-black mt-2 p-3 flex flex-col justify-between" style={{ minHeight: compact ? '95px' : '135px' }}>
+            <div className="flex justify-between items-start gap-4">
+              <div>
+                <div className="font-black text-xs text-black">
+                  {placeText} &nbsp; {declDateText}
+                </div>
+                <div className="font-bold text-[11px] text-slate-800 mt-1">
+                  {exporter?.name}
+                </div>
+                {signatoriesText && (
+                  <div className="font-semibold text-[10.5px] text-slate-700 mt-0.5">
+                    {signatoriesText}
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-center min-w-[190px] min-h-[75px]">
+                {showStamp && exporter?.stamp && (
+                  <img
+                    src={exporter.stamp}
+                    alt="Kaşe İmza"
+                    className="mix-blend-multiply opacity-95 pointer-events-none object-contain"
+                    style={{ maxWidth: '190px', maxHeight: compact ? '72px' : '95px' }}
+                  />
+                )}
+              </div>
+            </div>
+
+            <div className="border-t border-slate-400 pt-1 mt-2 text-[8.5px] text-slate-600 flex justify-between">
+              <span>Ort und Datum, Name und Stellung im Unternehmen, Unterschrift (5-7)</span>
+              <span>Place and date, Name and function in the company, Signature (5-7)</span>
+            </div>
+          </div>
+        </div>
+      );
+
+      return (
+        <div className="space-y-6">
+          {/* KALEM LİSTESİ SAYFALARI */}
+          {itemPages.map((rows, pIdx) => {
+            const isFirst = pIdx === 0;
+            const isLastItemPage = pIdx === itemPages.length - 1;
+            const pageNum = pIdx + 1;
+
+            return (
+              <div
+                key={`anhang-page-${pIdx}`}
+                className="bg-white py-5 px-6 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
+                style={{ width: '210mm', height: '287mm', minHeight: '287mm' }}
+              >
+                <div className="flex-1 flex flex-col min-h-0">
+                  {isFirst && (
+                    <div className="mb-2.5 shrink-0">
+                      <div className="flex justify-between items-start gap-3 border-b border-slate-300 pb-1.5 mb-1.5">
+                        <div className="text-[8px] text-slate-600 italic leading-tight max-w-[70%]">
+                          Bitte lesen Sie vor dem Ausfüllen auch die offiziellen Fußnoten und die weiteren Hinweise der deutschen IHK-Organisation
+                        </div>
+                        {customer?.name && (
+                          <div className="text-[9px] font-extrabold text-[#0047b3] text-right uppercase">
+                            Kunde / Customer: {customer.name}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="text-center space-y-0.5 bg-slate-50 border border-slate-300 rounded-lg py-2 px-3">
+                        <div className="text-[10.5px] font-extrabold text-black leading-snug">
+                          Lieferantenerklärung nach dem Beschluß Nr. 1/2006 des Ausschusses für die Zusammenarbeit im Zollwesen EG-Türkei vom 26. September 2006 — <span className="underline">Anhang V</span>
+                        </div>
+                        <div className="text-[10px] font-bold text-slate-700">
+                          Suppliers&rsquo; declaration &nbsp;/&nbsp; Déclaration du fournisseur
+                        </div>
+                        <div className="text-[11px] font-black tracking-widest text-[#a80000] pt-0.5">
+                          ERKLÄRUNG / DECLARATION / DÉCLARATION
+                        </div>
+                      </div>
+
+                      <p className="text-[9.5px] font-medium text-black mt-1.5 leading-snug">
+                        Der Unterzeichnende erklärt, dass die in diesem Dokument aufgeführten Waren mit Menge, Bestellnummer, Zolltarifnummer, Rechnungsdatum und -nummer in Rechnung gestellt wurden:
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Tablo */}
+                  <div className="border border-black overflow-hidden">
+                    <table className="w-full text-left border-collapse text-[9.5px]" style={{ tableLayout: 'fixed' }}>
+                      <colgroup>
+                        <col className="w-[27%]" />
+                        <col className="w-[41%]" />
+                        <col className="w-[12%]" />
+                        <col className="w-[20%]" />
+                      </colgroup>
+                      <thead>
+                        <tr className="bg-slate-200 text-black font-extrabold border-b border-black text-[9.5px]">
+                          <th className="border-r border-black py-1.5 px-2">Invoice Number / Date</th>
+                          <th className="border-r border-black py-1.5 px-2">Order No / Part Name</th>
+                          <th className="border-r border-black py-1.5 px-1.5 text-right">Unit</th>
+                          <th className="py-1.5 px-2 text-center">Customs Tariff Number</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.length === 0 ? (
+                          <tr>
+                            <td colSpan={4} className="p-6 text-center text-slate-400 italic">
+                              Seçilen kriterlere uygun sevk kalemi bulunamadı.
+                            </td>
+                          </tr>
+                        ) : (
+                          rows.map((r, rIdx) => {
+                            if (r.type === 'invoiceHeader') {
+                              return (
+                                <tr key={rIdx} className="bg-[#eef2f7] border-b border-black font-extrabold text-black">
+                                  <td className="border-r border-black py-1 px-2 whitespace-nowrap">
+                                    <span className="text-slate-700 mr-1.5">{r.invDate}</span>
+                                    <span className="text-[#003d99]">{r.invNo}</span>
+                                  </td>
+                                  <td className="border-r border-black py-1 px-2 text-[8.5px] text-slate-500 uppercase">
+                                    Invoice Total Quantity &rarr;
+                                  </td>
+                                  <td className="border-r border-black py-1 px-1.5 text-right font-black text-[#a80000]">
+                                    {r.totalPcs}.-Pcs
+                                  </td>
+                                  <td className="py-1 px-2"></td>
+                                </tr>
+                              );
+                            }
+                            return (
+                              <tr key={rIdx} className="border-b border-slate-300 last:border-b-0">
+                                <td className="border-r border-black py-[3px] px-2"></td>
+                                <td className="border-r border-black py-[3px] px-2 leading-tight truncate">
+                                  {r.orderNo && <span className="font-mono font-semibold text-slate-800 mr-1.5">{r.orderNo}</span>}
+                                  <span className="font-bold text-black">{r.partName}</span>
+                                </td>
+                                <td className="border-r border-black py-[3px] px-1.5 text-right font-bold whitespace-nowrap">
+                                  {r.qty}.-Pcs
+                                </td>
+                                <td className="py-[3px] px-2 text-center font-mono text-[9px] font-semibold">
+                                  {r.tariff}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Tek İhracat gibi az satırlıysa Beyan & Kaşe aynı sayfada hemen tablonun altında yer alır */}
+                  {isLastItemPage && inlineDeclarationOnLastPage && (
+                    <div className="mt-auto pt-2">
+                      <DeclarationBlock compact={true} />
+                    </div>
+                  )}
+                </div>
+
+                {/* Sayfa Numarası Alt Bilgisi */}
+                <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-[8.5px] text-slate-600 font-semibold shrink-0">
+                  <span>{exporter?.name} — Lieferantenerklärung (Anhang V)</span>
+                  <span>Sayfa {pageNum} / {totalPageCount}</span>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* ÇOK SATIRLI / YILLIK LİSTELERDE AYRI BEYAN VE İMZA SAYFASI */}
+          {!inlineDeclarationOnLastPage && (
+            <div
+              className="bg-white py-6 px-7 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
+              style={{ width: '210mm', height: '287mm', minHeight: '287mm' }}
+            >
+              <div>
+                <div className="text-center border-b border-slate-300 pb-2 mb-4">
+                  <div className="text-xs font-black uppercase text-black">
+                    ERKLÄRUNG / DECLARATION / DÉCLARATION (Anhang V — Beschluß Nr. 1/2006 EG-Türkei)
+                  </div>
+                  {customer?.name && (
+                    <div className="text-[10px] font-bold text-[#0047b3] mt-0.5">
+                      Empfänger / Customer: {customer.name} ({customer.country})
+                    </div>
+                  )}
+                </div>
+                <DeclarationBlock compact={false} />
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-[8.5px] text-slate-600 font-semibold">
+                <span>{exporter?.name} — Lieferantenerklärung (Anhang V)</span>
+                <span>Sayfa {itemPages.length + 1} / {totalPageCount}</span>
+              </div>
+            </div>
+          )}
+
+          {/* OPSİYONEL RESMİ IHK DİPNOT SAYFASI (1-7) */}
+          {includeFootnotes && (
+            <div
+              className="bg-white py-6 px-7 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
+              style={{ width: '210mm', height: '287mm', minHeight: '287mm' }}
+            >
+              <div className="text-[9px] leading-[1.42] space-y-2.5 text-justify text-slate-900">
+                <div className="font-black text-xs border-b border-black pb-1 mb-2 uppercase">
+                  Offizielle Fußnoten und Hinweise zur Lieferantenerklärung (IHK-Organisation)
+                </div>
+                <p><strong>(1)</strong> Sind nur einige der aufgeführten Waren betroffen, so sind sie eindeutig zu kennzeichnen; auf diese Kennzeichnung ist mit folgendem Vermerk hinzuweisen: &bdquo;... dass die in diesem Dokument aufgeführten und ... gekennzeichneten Waren ...&ldquo;. Werden in der Sendung Waren mit und ohne Präferenzursprungseigenschaft geliefert, sind die einzelnen Warenpositionen eindeutig zu kennzeichnen.</p>
+                <p><strong>(2)</strong> Der Gemeinschaft, der Türkei oder eines Staates, einer Staatengruppe oder eines Gebietes nach Artikel 44 Buchstabe a. Für Ursprungswaren der Europäischen Gemeinschaft ist &bdquo;Europäische Gemeinschaft&ldquo; oder &bdquo;EEC&ldquo;/&bdquo;CEE&ldquo;/&bdquo;CE&ldquo; anzugeben. Im Rahmen der Pan-Euro-Med-Kumulationszone — beinhaltet die EU-Staaten, Ägypten, Algerien, Färöer, Island, Israel, Jordanien, Libanon, Liechtenstein, Marokko, Norwegen, besetzte palästinensische Gebiete, Schweiz, Syrien, Türkei und Tunesien — können auch diese Ursprungsländer genannt werden.</p>
+                <p><strong>(3)</strong> Dem betreffenden Staat, der betreffenden Staatengruppe oder dem betreffenden Gebiet nach Artikel 44 Buchstabe a. Hier werden die Länder, Ländergruppen oder Gebiete eingetragen, mit denen die Europäische Gemeinschaft bzw. die Türkei Präferenzabkommen geschlossen hat: Island (IS), Liechtenstein (LI), Norwegen (NO), Schweiz (CH), Türkei (TR), Ägypten (EG), Algerien (DZ), Färöer (FO), Israel (IL), Jordanien (JO), Libanon (LB), Marokko (MA), Palästinensische Gebiete (PS), Tunesien (TN).</p>
+                <p><strong>(4)</strong> Gegebenenfalls ausfüllen bzw. streichen. Sofern Angaben zur Kumulierung nicht erforderlich sind, ist es aus Sicht der deutschen Zollverwaltung nicht zu beanstanden, wenn der Kumulierungsvermerk in der Lieferantenerklärung nicht abgedruckt ist.</p>
+                <p><strong>(5)</strong> Ort und Datum. / <strong>(6)</strong> Name und Stellung im Unternehmen.</p>
+                <p><strong>(7)</strong> Unterschrift. DV-technisch erstellte Lieferantenerklärungen werden auch ohne Unterschrift anerkannt, sofern darin die verantwortliche natürliche oder juristische Person namentlich genannt ist. Nach Artikel 48 des Beschlusses muß sich der Lieferant gegenüber dem Käufer dann aber schriftlich zur Übernahme der vollen Haftung für jede Lieferantenerklärung verpflichten, in der er so ausgewiesen wird, als hätte er sie handschriftlich unterzeichnet. Die Lieferantenerklärung ist ein wichtiges Informations- und Nachweispapier, mit der ein Lieferant seinem Kunden Angaben über die Ursprungseigenschaft von Waren macht. Sie dient als Nachweis für die Ausstellung eines Präferenznachweises (EUR.1, EUR-MED bzw. Ursprungserklärung).</p>
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 flex justify-between items-center text-[8.5px] text-slate-600 font-semibold">
+                <span>{exporter?.name} — Offizielle Fußnoten (1-7)</span>
+                <span>Sayfa {totalPageCount} / {totalPageCount}</span>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // =========================================================================
+    // YILLIK SUPPLIER DECLARATION YÖNETİM VE OTOMATİK ÇIKTI MODÜLÜ
+    // =========================================================================
+    function AnnualSupplierDeclarationManager({ data = [], customers = [], exporter }) {
+      const getYearOf = (chk) => {
+        const s = String(chk?.checklistDate || '').trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return Number(s.split('-')[0]);
+        if (/^\d{2}[./-]\d{2}[./-]\d{4}$/.test(s)) return Number(s.split(/[./-]/)[2]);
+        if (chk?.createdAt) return new Date(chk.createdAt).getFullYear();
+        return new Date().getFullYear();
+      };
+
+      const availableYears = useMemo(() => {
+        const set = new Set();
+        data.forEach(c => set.add(getYearOf(c)));
+        if (set.size === 0) set.add(new Date().getFullYear());
+        return Array.from(set).sort((a, b) => b - a);
+      }, [data]);
+
+      const customersWithCounts = useMemo(() => {
+        const counts = {};
+        data.forEach(c => { if (c.customerId) counts[c.customerId] = (counts[c.customerId] || 0) + 1; });
+        return [...customers]
+          .map(c => ({ ...c, shipCount: counts[c.id] || 0 }))
+          .sort((a, b) => b.shipCount - a.shipCount || String(a.name || '').localeCompare(String(b.name || ''), 'tr-TR'));
+      }, [customers, data]);
+
+      const [selectedCustomerId, setSelectedCustomerId] = useState(() => customersWithCounts[0]?.id || '');
+      const [selectedYear, setSelectedYear] = useState(() => String(availableYears[0] || new Date().getFullYear()));
+      const [formatType, setFormatType] = useState('anhangV'); // 'anhangV' (Flottweg 1/2006) | 'eu833' (Weparon/Castpro Rusya Demir-Çelik)
+      const [showStamp, setShowStamp] = useState(true);
+      const [includeFootnotes, setIncludeFootnotes] = useState(true);
+      const [declDate, setDeclDate] = useState(() => formatDateTR(new Date().toISOString().split('T')[0]).replace(/-/g, '.'));
+      const [placeText, setPlaceText] = useState('KOCAELİ-Körfez/TÜRKİYE');
+      const [signatoriesText, setSignatoriesText] = useState(() => exporter?.contactPerson || 'Ahmet KIRIMTAYYIF | Necmi FİLİZGÖK');
+      const [customTariff, setCustomTariff] = useState('');
+      const [customOrderLine, setCustomOrderLine] = useState('');
+      const [customHsNote, setCustomHsNote] = useState('');
+
+      const selectedCustomer = useMemo(
+        () => customers.find(c => c.id === selectedCustomerId),
+        [customers, selectedCustomerId]
+      );
+
+      const filteredChecklists = useMemo(() => {
+        return data.filter(chk => {
+          if (selectedCustomerId && chk.customerId !== selectedCustomerId) return false;
+          if (selectedYear !== 'ALL' && String(getYearOf(chk)) !== selectedYear) return false;
+          return true;
+        });
+      }, [data, selectedCustomerId, selectedYear]);
+
+      const defaultEuOrderLine = `ALL DELIVERIES / ORDERS IN ${selectedYear === 'ALL' ? new Date().getFullYear() : selectedYear} (${filteredChecklists.length} Shipments)`;
+      const defaultEuHsNote = `${selectedCustomer?.htsNo || '73.25.99.90.00.00'} is not of Russian origin`;
+
+      return (
+        <div className="space-y-5 pb-10 annual-supdecl-print-scope">
+          <style>{`
+            @media print {
+              @page { size: A4 portrait !important; margin: 5mm !important; }
+              #root, #root > div, #root > div > div, main {
+                height: auto !important;
+                overflow: visible !important;
+                display: block !important;
+                padding: 0 !important;
+                margin: 0 !important;
+                background: #ffffff !important;
+              }
+              aside, header, .no-print { display: none !important; }
+            }
+          `}</style>
+
+          {/* ÜST KONTROL VE SEÇİM PANELİ */}
+          <div className="no-print bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <div>
+                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Müşteri Seçimi *</label>
+                  <select
+                    value={selectedCustomerId}
+                    onChange={e => { setSelectedCustomerId(e.target.value); setCustomTariff(''); }}
+                    className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-blue-900 bg-blue-50/50 outline-none min-w-[240px]"
+                  >
+                    {customersWithCounts.map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.shipCount} Kayıtlı Evrak)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Beyan Yılı</label>
+                  <select
+                    value={selectedYear}
+                    onChange={e => setSelectedYear(e.target.value)}
+                    className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-extrabold text-slate-800 bg-white outline-none"
+                  >
+                    {availableYears.map(yr => (
+                      <option key={yr} value={String(yr)}>{yr} Yılı ({data.filter(d => (!selectedCustomerId || d.customerId === selectedCustomerId) && getYearOf(d) === yr).length} Fatura)</option>
+                    ))}
+                    <option value="ALL">Tüm Yıllar</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">Belge Şablonu / Formatı</label>
+                  <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-300 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setFormatType('anhangV')}
+                      className={`px-3 py-1 rounded-md font-extrabold transition-colors ${
+                        formatType === 'anhangV' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-black'
+                      }`}
+                    >
+                      📑 Anhang V (1/2006 Fatura & Kalem Listeli)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFormatType('eu833')}
+                      className={`px-3 py-1 rounded-md font-extrabold transition-colors ${
+                        formatType === 'eu833' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-black'
+                      }`}
+                    >
+                      🇪🇺 AB 833/2014 (12 Aylık Rusya Demir-Çelik Beyanı)
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5">
+                {exporter?.stamp && (
+                  <label className="flex items-center gap-1.5 cursor-pointer bg-amber-50 hover:bg-amber-100 text-amber-900 px-3 py-2 rounded-lg border border-amber-300 text-xs font-extrabold shadow-sm">
+                    <input
+                      type="checkbox"
+                      checked={showStamp}
+                      onChange={e => setShowStamp(e.target.checked)}
+                      className="w-4 h-4 accent-amber-600"
+                    />
+                    Kaşe / İmza Bas
+                  </label>
+                )}
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2 rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-colors"
+                >
+                  <Printer size={16} /> Yazdır / PDF Kaydet
+                </button>
+              </div>
+            </div>
+
+            {/* Düzenlenebilir Belge Detayları */}
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="font-bold text-slate-600">Tarih:</span>
+                <input type="text" value={declDate} onChange={e => setDeclDate(e.target.value)} className="px-2.5 py-1 border border-slate-300 rounded font-bold w-28 outline-none" />
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="font-bold text-slate-600">Yetkili İsim(ler):</span>
+                <input type="text" value={signatoriesText} onChange={e => setSignatoriesText(e.target.value)} placeholder="Ahmet KIRIMTAYYIF | Necmi FİLİZGÖK" className="px-2.5 py-1 border border-slate-300 rounded font-bold w-64 outline-none" />
+              </div>
+
+              {formatType === 'anhangV' ? (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-slate-600">Yer:</span>
+                    <input type="text" value={placeText} onChange={e => setPlaceText(e.target.value)} className="px-2.5 py-1 border border-slate-300 rounded font-bold w-48 outline-none" />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-slate-600">GTİP (Customs Tariff):</span>
+                    <input
+                      type="text"
+                      value={customTariff}
+                      onChange={e => setCustomTariff(e.target.value)}
+                      placeholder={selectedCustomer?.htsNo || '7325 99 90 00 00'}
+                      className="px-2.5 py-1 border border-slate-300 rounded font-mono font-bold w-40 outline-none"
+                    />
+                  </div>
+                  <label className="flex items-center gap-1.5 font-bold text-slate-700 bg-slate-100 px-2.5 py-1 rounded border border-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={includeFootnotes}
+                      onChange={e => setIncludeFootnotes(e.target.checked)}
+                      className="accent-indigo-600"
+                    />
+                    IHK Dipnot Sayfasını (1-7) Ekle
+                  </label>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
+                    <span className="font-bold text-slate-600 whitespace-nowrap">Sipariş / Kapsam Satırı:</span>
+                    <input
+                      type="text"
+                      value={customOrderLine}
+                      onChange={e => setCustomOrderLine(e.target.value)}
+                      placeholder={defaultEuOrderLine}
+                      className="w-full px-2.5 py-1 border border-slate-300 rounded font-semibold outline-none"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
+                    <span className="font-bold text-slate-600 whitespace-nowrap">GTİP / Ek Not:</span>
+                    <input
+                      type="text"
+                      value={customHsNote}
+                      onChange={e => setCustomHsNote(e.target.value)}
+                      placeholder={defaultEuHsNote}
+                      className="w-full px-2.5 py-1 border border-slate-300 rounded font-semibold outline-none"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* A4 ÖNİZLEME VE BASKI ALANI */}
+          <div className="bg-slate-300 p-6 rounded-xl print-container">
+            {formatType === 'anhangV' ? (
+              <CustomsUnionAnhangVPages
+                checklists={filteredChecklists}
+                exporter={exporter}
+                customer={selectedCustomer}
+                tariffNoText={customTariff || selectedCustomer?.htsNo || '7325 99 90 00 00'}
+                placeText={placeText}
+                declDateText={declDate}
+                signatoriesText={signatoriesText}
+                includeFootnotes={includeFootnotes}
+                showStamp={showStamp}
+              />
+            ) : (
+              <EuSanctionsSupplierDeclPage
+                exporter={exporter}
+                customer={selectedCustomer}
+                orderLineText={customOrderLine !== '' ? customOrderLine : defaultEuOrderLine}
+                hsNoteText={customHsNote !== '' ? customHsNote : defaultEuHsNote}
+                declDateText={declDate}
+                signatoriesText={signatoriesText}
+                showStamp={showStamp}
+              />
+            )}
           </div>
         </div>
       );
@@ -5228,6 +5983,15 @@
 
       const trDutyLineDesc = `TAX ${effectiveDutyLabel}`;
 
+      // İhracat Başına Supplier Declaration State'leri
+      const [supDeclType, setSupDeclType] = useState('eu833'); // 'eu833' | 'anhangV'
+      const [supDeclOrderLine, setSupDeclOrderLine] = useState(() => uniqueOrders ? `ORDER No: ${uniqueOrders}` : `INVOICE No: ${checklist?.invoiceNumber || ''}`);
+      const [supDeclHsNote, setSupDeclHsNote] = useState(() => `${customer?.htsNo || '73.25.99.90.00.00'} is not of Russian origin`);
+      const [supDeclSignatories, setSupDeclSignatories] = useState(() => exporter?.contactPerson || 'Ahmet KIRIMTAYYIF | Necmi FİLİZGÖK');
+      const [supDeclPlace, setSupDeclPlace] = useState('KOCAELİ-Körfez/TÜRKİYE');
+      const [supDeclTariff, setSupDeclTariff] = useState(() => customer?.htsNo || '7325 99 90 00 00');
+      const [supDeclFootnotes, setSupDeclFootnotes] = useState(false);
+
       const tabs = [
         { id: 'proforma', label: 'Proforma Invoice' },
         { id: 'invoice', label: 'Invoice' },
@@ -5236,6 +6000,7 @@
         { id: 'transport', label: 'Nakliye Talimatı' },
         { id: 'insurance', label: 'Sigorta Talimatı' },
         { id: 'atr', label: 'A.TR Belgesi' },
+        { id: 'supplierDecl', label: '📜 Supplier Decl.' },
         { id: 'trInvoice', label: 'TR e-Fatura (GİB Kopyala)' },
         { id: 'mailDraft', label: '✉️ Müşteri Maili' }
       ];
@@ -7311,7 +8076,7 @@
                           </>
                         )}
 
-                        <p style={{ margin: '18px 0 0 0' }}>
+      <p style={{ margin: '18px 0 0 0' }}>
                           Best regards,<br />
                           <strong>{exporter?.contactPerson || exporter?.name}</strong>
                         </p>
@@ -7321,13 +8086,142 @@
                 );
               })()}
 
+              {/* ========================================================================= */}
+              {/* 9. İHRACAT BAŞINA SUPPLIER DECLARATION (EU 833/2014 & ANHANG V SEÇENEKLİ) */}
+              {/* ========================================================================= */}
+              {activeTab === 'supplierDecl' && (
+                <div className="space-y-4">
+                  {/* Yazdırırken Gizlenen Hızlı Şablon ve Not Ayar Çubuğu */}
+                  <div className="no-print bg-white max-w-[210mm] mx-auto rounded-xl p-3.5 shadow border border-slate-300 space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="font-extrabold text-slate-700">Beyan Türü:</span>
+                        <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-300">
+                          <button
+                            type="button"
+                            onClick={() => setSupDeclType('eu833')}
+                            className={`px-3 py-1 rounded-md font-extrabold transition-colors ${
+                              supDeclType === 'eu833' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-black'
+                            }`}
+                          >
+                            🇪🇺 AB 833/2014 Demir-Çelik Beyanı (Tek Sayfa)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSupDeclType('anhangV')}
+                            className={`px-3 py-1 rounded-md font-extrabold transition-colors ${
+                              supDeclType === 'anhangV' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:text-black'
+                            }`}
+                          >
+                            📑 Anhang V (1/2006 Menşe & Fatura Kalemli)
+                          </button>
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2.5 py-1 rounded border border-amber-200">
+                        💡 Sağ üstteki "Kaşe" kutucuğu ile kaşe/imzayı açıp kapatabilirsiniz.
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
+                      <div className="flex items-center gap-1">
+                        <span className="font-bold text-slate-600">Yetkili İsim(ler):</span>
+                        <input
+                          type="text"
+                          value={supDeclSignatories}
+                          onChange={e => setSupDeclSignatories(e.target.value)}
+                          className="px-2 py-1 border border-slate-300 rounded font-bold w-56 outline-none"
+                        />
+                      </div>
+
+                      {supDeclType === 'eu833' ? (
+                        <>
+                          <div className="flex items-center gap-1 flex-1 min-w-[180px]">
+                            <span className="font-bold text-slate-600 whitespace-nowrap">Sipariş Satırı:</span>
+                            <input
+                              type="text"
+                              value={supDeclOrderLine}
+                              onChange={e => setSupDeclOrderLine(e.target.value)}
+                              className="w-full px-2 py-1 border border-slate-300 rounded font-semibold outline-none"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1 flex-1 min-w-[200px]">
+                            <span className="font-bold text-slate-600 whitespace-nowrap">GTİP / Ek Not:</span>
+                            <input
+                              type="text"
+                              value={supDeclHsNote}
+                              onChange={e => setSupDeclHsNote(e.target.value)}
+                              placeholder="Örn: this is return packaging, and 73.25.99... is not of Russian origin"
+                              className="w-full px-2 py-1 border border-slate-300 rounded font-semibold outline-none"
+                            />
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div className="flex items-center gap-1">
+                            <span className="font-bold text-slate-600">Yer:</span>
+                            <input
+                              type="text"
+                              value={supDeclPlace}
+                              onChange={e => setSupDeclPlace(e.target.value)}
+                              className="px-2 py-1 border border-slate-300 rounded font-bold w-44 outline-none"
+                            />
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <span className="font-bold text-slate-600">GTİP:</span>
+                            <input
+                              type="text"
+                              value={supDeclTariff}
+                              onChange={e => setSupDeclTariff(e.target.value)}
+                              className="px-2 py-1 border border-slate-300 rounded font-mono font-bold w-36 outline-none"
+                            />
+                          </div>
+                          <label className="flex items-center gap-1 font-bold text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={supDeclFootnotes}
+                              onChange={e => setSupDeclFootnotes(e.target.checked)}
+                              className="accent-indigo-600"
+                            />
+                            IHK Dipnot (1-7)
+                          </label>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {supDeclType === 'eu833' ? (
+                    <EuSanctionsSupplierDeclPage
+                      exporter={exporter}
+                      customer={customer}
+                      orderLineText={supDeclOrderLine}
+                      hsNoteText={supDeclHsNote}
+                      declDateText={invoiceDate.replace(/-/g, '.')}
+                      signatoriesText={supDeclSignatories}
+                      showStamp={showStamp}
+                    />
+                  ) : (
+                    <CustomsUnionAnhangVPages
+                      checklists={[checklist]}
+                      exporter={exporter}
+                      customer={customer}
+                      tariffNoText={supDeclTariff}
+                      placeText={supDeclPlace}
+                      declDateText={invoiceDate.replace(/-/g, '.')}
+                      signatoriesText={supDeclSignatories}
+                      includeFootnotes={supDeclFootnotes}
+                      showStamp={showStamp}
+                    />
+                  )}
+                </div>
+              )}
+
             </div>
           </div>
         </div>
       );
     }
 
-    function PrintModal({ checklist, exporter, customer, transporter, onClose }) {
+    function PrintModal({ checklist, exporter, customer, transporter, onClose }) {                  
       const items = checklist?.items || [];
       const processedRows = useMemo(() => processTableRows(items), [items]);
       const totals = useMemo(() => calculateTotals(items, processedRows), [items, processedRows]);
