@@ -5990,7 +5990,7 @@
                 </div>
 
                 <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-slate-300 text-xs">
-                  <span className="font-bold text-indigo-800">Fatura Başlığı:</span>
+                  <span className="font-bold text-indigo-800">Fatura:</span>
                   <select
                     value={docTitle}
                     onChange={e => setDocTitle(e.target.value)}
@@ -6383,7 +6383,7 @@
                     {(activeTab === 'proforma' || activeTab === 'invoice') && (
                       <>
                         <div className="flex items-center gap-1">
-                          <span className="font-bold text-indigo-800">Fatura Başlığı:</span>
+                          <span className="font-bold text-indigo-800">Fatura:</span>
                           <select
                             value={activeTab === 'proforma' ? proformaDocTitle : invoiceDocTitle}
                             onChange={e => activeTab === 'proforma' ? setProformaDocTitle(e.target.value) : setInvoiceDocTitle(e.target.value)}
@@ -6479,7 +6479,7 @@
                       : 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   }`}>
                     <Cloud size={13} />
-                    {cloudSaveStatus === 'saving' ? 'Kaydediliyor...' : cloudSaveStatus === 'error' ? 'Kayıt Hatası' : 'Buluta Kayıtlı'}
+                    {cloudSaveStatus === 'saving' ? 'Kaydediliyor...' : cloudSaveStatus === 'error' ? '❎' : '✅'}
                   </span>
                   <button type="button" onClick={() => window.print()} className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-1.5 rounded-lg font-bold flex items-center shadow-md transition-colors text-xs">
                     <Printer size={15} className="mr-1" /> Yazdır
@@ -6522,7 +6522,7 @@
                   ) : (
                     <div className="flex flex-wrap items-center gap-3">
                       <div className="flex items-center gap-1.5">
-                        <span className="font-bold text-slate-700">Tır Plaka No:</span>
+                        <span className="font-bold text-slate-700">Plaka:</span>
                         <input type="text" value={truckPlateNo} onChange={e => setTruckPlateNo(e.target.value)} placeholder="Örn: 34 ABC 123 / 34 XYZ 45" className="px-2.5 py-1 border border-blue-300 rounded bg-white text-xs font-bold w-48 outline-none" />
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -8143,7 +8143,7 @@
                               mailMode === 'sea' ? 'bg-[#005da6] text-white shadow-sm' : 'text-slate-700 hover:text-black'
                             }`}
                           >
-                            🚢 Denizyolu Şablonu
+                            🚢 Denizyolu
                           </button>
                           <button
                             type="button"
@@ -8152,7 +8152,7 @@
                               mailMode === 'road' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-700 hover:text-black'
                             }`}
                           >
-                            🚛 Karayolu Şablonu
+                            🚛 Karayolu
                           </button>
                           <button
                             type="button"
@@ -8161,7 +8161,7 @@
                               mailMode === 'fca_exw' ? 'bg-amber-600 text-white shadow-sm' : 'text-slate-700 hover:text-black'
                             }`}
                           >
-                            🏭 FCA / EXW Şablonu
+                            🏭 FCA / EXW
                           </button>
                         </div>
                       </div>
@@ -8632,7 +8632,7 @@
                   <div className="no-print bg-white max-w-[210mm] mx-auto mb-4 rounded-xl p-3.5 shadow border border-slate-300 space-y-2.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-slate-700 uppercase">Beyan Şablonu:</span>
+                        <span className="font-extrabold text-slate-700 uppercase">Beyan:</span>
                         <div className="flex bg-slate-100 p-1 rounded-lg border border-slate-300">
                           <button
                             type="button"
