@@ -911,10 +911,10 @@
                       <div className="flex mt-4 space-x-1 border-b border-gray-200 overflow-x-auto">
                         <TabButton active={activeTab === 'customers'} onClick={() => setActiveTab('customers')} icon={<Users />} label="Müşteriler" />
                         <TabButton active={activeTab === 'transporters'} onClick={() => setActiveTab('transporters')} icon={<Truck />} label="Nakliyeciler" />
-                        <TabButton active={activeTab === 'proformas'} onClick={() => setActiveTab('proformas')} icon={<FileText className="w-5 h-5 text-rose-600" />} label="Proforma Fatura (Sipariş/Avans)" />
-                        <TabButton active={activeTab === 'checklists'} onClick={() => setActiveTab('checklists')} icon={<FileSpreadsheet />} label="Check List / Evrak" />
+                        <TabButton active={activeTab === 'proformas'} onClick={() => setActiveTab('proformas')} icon={<FileText className="w-5 h-5 text-rose-600" />} label="Proforma" />
+                        <TabButton active={activeTab === 'checklists'} onClick={() => setActiveTab('checklists')} icon={<FileSpreadsheet />} label="Check List" />
                         <TabButton active={activeTab === 'analytics'} onClick={() => setActiveTab('analytics')} icon={<Icon name="bar-chart-3" className="w-5 h-5 text-amber-600" />} label="Firma Satış Analizi" />
-                        <TabButton active={activeTab === 'supplierDecl'} onClick={() => setActiveTab('supplierDecl')} icon={<Icon name="shield-check" className="w-5 h-5 text-emerald-600" />} label="Yıllık Supplier Declaration" />
+                        <TabButton active={activeTab === 'supplierDecl'} onClick={() => setActiveTab('supplierDecl')} icon={<Icon name="shield-check" className="w-5 h-5 text-emerald-600" />} label="Supplier Declaration" />
                       </div>
                     </div>
 
@@ -2229,7 +2229,7 @@
                 onClick={() => window.print()}
                 className="bg-[#a80000] hover:opacity-95 text-white px-4 py-2 rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-opacity"
               >
-                <Printer size={15} /> Kurumsal Rapor Yazdır (A4 Yatay)
+                <Printer size={15} />Rapor Yazdır
               </button>
             </div>
           </div>
@@ -3426,7 +3426,7 @@
                   onClick={() => window.print()}
                   className="bg-emerald-600 hover:bg-emerald-500 text-white px-5 py-1.5 rounded-lg text-xs font-extrabold flex items-center gap-1.5 shadow-md transition-colors"
                 >
-                  <Printer size={15} /> A4 Yazdır / PDF Kaydet
+                  <Printer size={15} />Yazdır / PDF Kaydet
                 </button>
               </div>
             </div>
@@ -3531,7 +3531,7 @@
                       formatType === 'anhangV' ? 'bg-[#0047b3] text-white shadow-sm' : 'text-slate-600 hover:text-black'
                     }`}
                   >
-                    📑 Anhang V (1/2006 EG-Türkei Fatura &amp; Kalem Listeli)
+                    📑 Anhang V
                   </button>
                   <button
                     type="button"
@@ -3540,7 +3540,7 @@
                       formatType === 'eu833' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:text-black'
                     }`}
                   >
-                    🇪🇺 AB 833/2014 (12 Aylık Rusya Demir-Çelik Beyanı)
+                    🇪🇺 AB 833/2014
                   </button>
                 </div>
 
@@ -3594,7 +3594,7 @@
                 ) : (
                   <>
                     <div className="flex items-center gap-1.5 flex-1 min-w-[240px]">
-                      <span className="font-bold text-slate-600 whitespace-nowrap">Kapsam / Sipariş Satırı:</span>
+                      <span className="font-bold text-slate-600 whitespace-nowrap">Sipariş Satırı:</span>
                       <input
                         type="text"
                         value={customOrderLine}
@@ -3604,7 +3604,7 @@
                       />
                     </div>
                     <div className="flex items-center gap-1.5 flex-1 min-w-[240px]">
-                      <span className="font-bold text-slate-600 whitespace-nowrap">GTİP / Ek Açıklama:</span>
+                      <span className="font-bold text-slate-600 whitespace-nowrap">GTİP</span>
                       <input
                         type="text"
                         value={customHsNote}
