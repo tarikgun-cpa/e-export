@@ -778,6 +778,8 @@
           deliveryDate: proforma.deliveryDate || '',
           customerId: proforma.customerId,
           transporterId: '',
+          deliveryTerm: proforma.deliveryTerm || '',
+          deliveryPlace: proforma.deliveryPlace || '',
           currency: proforma.currency || 'EUR',
           deliveryAddress: proforma.deliveryAddress || '',
           selectedBankId: proforma.selectedBankId || '',
@@ -3853,6 +3855,10 @@
       const [deliveryDate, setDeliveryDate] = useState(initialData?.deliveryDate || '');
       const [customerId, setCustomerId] = useState(initialData?.customerId || '');
       const [transporterId, setTransporterId] = useState(initialData?.transporterId || '');
+      const [deliveryTerm, setDeliveryTerm] = useState(
+        initialData?.deliveryTerm || transporters.find(t => t.id === initialData?.transporterId)?.deliveryTerm || 'DAP'
+      );
+      const [deliveryPlace, setDeliveryPlace] = useState(initialData?.deliveryPlace || '');
       const [currency, setCurrency] = useState(initialData?.currency || 'EUR');
       const [deliveryAddress, setDeliveryAddress] = useState(initialData?.deliveryAddress || '');
       const [selectedBankId, setSelectedBankId] = useState(initialData?.selectedBankId || '');
@@ -4297,6 +4303,8 @@
           deliveryDate,
           customerId,
           transporterId,
+          deliveryTerm,
+          deliveryPlace: deliveryPlace.trim(),
           currency,
           deliveryAddress,
           selectedBankId,
@@ -4406,12 +4414,64 @@
                     {customers.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </div>
-                <div className="flex-1 min-w-[200px]">
+                <div className="flex-1 min-w-[170px]">
                   <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-0.5">Nakliyeci (Carrier)</label>
-                  <select className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md outline-none text-xs font-semibold text-slate-800 bg-white focus:border-blue-600" value={transporterId} onChange={e => setTransporterId(e.target.value)}>
+                  <select
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md outline-none text-xs font-semibold text-slate-800 bg-white focus:border-blue-600"
+                    value={transporterId}
+                    onChange={e => {
+                      const nextId = e.target.value;
+                      setTransporterId(nextId);
+                      const foundT = transporters.find(t => t.id === nextId);
+                      if (foundT?.deliveryTerm && !initialData?.deliveryTerm) {
+                        setDeliveryTerm(foundT.deliveryTerm);
+                      }
+                    }}
+                  >
                     <option value="">-- Nakliyeci Seçin --</option>
                     {transporters.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
                   </select>
+                </div>
+                <div className="w-24 shrink-0">
+                  <label className="block text-[10px] font-bold text-rose-700 uppercase tracking-wider mb-0.5">Teslim Şekli</label>
+                  <select
+                    className="w-full px-2 py-1.5 border border-rose-300 rounded-md outline-none text-xs font-extrabold text-rose-800 bg-rose-50/40 focus:bg-white"
+                    value={deliveryTerm}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setDeliveryTerm(val);
+                      if ((val === 'FCA' || val === 'EXW') && !deliveryPlace.trim()) {
+                        setDeliveryPlace('Körfez');
+                      } else if (val !== 'FCA' && val !== 'EXW' && deliveryPlace.trim().toLowerCase() === 'körfez') {
+                        setDeliveryPlace('');
+                      }
+                    }}
+                  >
+                    <option value="DAP">DAP</option>
+                    <option value="DDP">DDP</option>
+                    <option value="CIF">CIF</option>
+                    <option value="FOB">FOB</option>
+                    <option value="FCA">FCA</option>
+                    <option value="EXW">EXW</option>
+                    <option value="CFR">CFR</option>
+                    <option value="CPT">CPT</option>
+                  </select>
+                </div>
+                <div className="w-40 shrink-0">
+                  <label className="block text-[10px] font-bold text-rose-700 uppercase tracking-wider mb-0.5" title="Boş bırakılırsa müşteri ülkesi (FCA/EXW ise Körfez) yazar">
+                    Teslim Yeri / Ülke
+                  </label>
+                  <input
+                    type="text"
+                    className="w-full px-2.5 py-1.5 border border-rose-300 rounded-md outline-none text-xs font-extrabold text-rose-900 bg-rose-50/40 focus:bg-white"
+                    value={deliveryPlace}
+                    onChange={e => setDeliveryPlace(e.target.value)}
+                    placeholder={
+                      deliveryTerm === 'FCA' || deliveryTerm === 'EXW'
+                        ? 'Körfez'
+                        : (customers.find(c => c.id === customerId)?.country || 'Örn: NORWAY')
+                    }
+                  />
                 </div>
               </div>
 
@@ -5451,9 +5511,13 @@
       return '-';
     };
 
-    // FCA ve EXW Teslim Şekillerinde Müşteri Ülkesi Yerine "Körfez" Yazdıran Yardımcı Fonksiyon
-    const formatDeliveryTermText = (term, country) => {
+    // Teslim Şekli ve Teslim Yerini Döndüren Yardımcı Fonksiyon (Özel Teslim Yeri girilmişse onu yazar; FCA/EXW ise Körfez yazar)
+    const formatDeliveryTermText = (term, country, placeOverride = '') => {
       const t = String(term || '').trim().toUpperCase();
+      const customPlace = String(placeOverride || '').trim();
+      if (customPlace) {
+        return t ? `${t} ${customPlace}` : customPlace;
+      }
       if (!t) return country || '';
       if (t === 'FCA' || t === 'EXW') {
         return `${t} Körfez`;
@@ -5837,7 +5901,7 @@
                           )}
 
                           <div className="text-black font-extrabold">DELIVERY TERM :</div>
-                          <div className="text-[#a80000] font-black">{formatDeliveryTermText(deliveryTerm || 'DAP', customer?.country)}</div>
+                          <div className="text-[#a80000] font-black">{formatDeliveryTermText(deliveryTerm || 'DAP', customer?.country, data?.deliveryPlace)}</div>
                         </>
                       )}
 
@@ -5894,7 +5958,7 @@
                         <div className="flex justify-between items-center px-2.5 py-2 border-b-4 border-double border-slate-400 text-[11px] bg-white">
                           <span className="font-extrabold text-black">Total Amount</span>
                           {!isService && (
-                            <span className="text-[#a80000] text-[9.5px] font-black text-center px-1">{formatDeliveryTermText(deliveryTerm || 'DAP', customer?.country)}</span>
+                            <span className="text-[#a80000] text-[9.5px] font-black uppercase text-center px-1">{formatDeliveryTermText(deliveryTerm || 'DAP', customer?.country, data?.deliveryPlace)}</span>
                           )}
                           <span className="font-black text-black whitespace-nowrap">{finalOrderAmount.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} .-{getSymbol(currency)}</span>
                         </div>
@@ -6058,6 +6122,8 @@
       const [downPaymentRate, setDownPaymentRate] = useState(checklist?.downPaymentRate ?? 30);
       const [isFreeOfCharge, setIsFreeOfCharge] = useState(checklist?.isFreeOfCharge || false);
       const [deliveryDate, setDeliveryDate] = useState(checklist?.deliveryDate || '');
+      const [deliveryTerm, setDeliveryTerm] = useState(checklist?.deliveryTerm || transporter?.deliveryTerm || 'DAP');
+      const [deliveryPlace, setDeliveryPlace] = useState(checklist?.deliveryPlace || '');
       const [customDeliveryAddress, setCustomDeliveryAddress] = useState(checklist?.deliveryAddress || '');
       const [customsDescTR, setCustomsDescTR] = useState(checklist?.customsDescriptionTR || 'Yatak');
       const [specialNote, setSpecialNote] = useState(checklist?.specialNote || '');
@@ -6071,6 +6137,26 @@
       const [copiedKey, setCopiedKey] = useState(null);
       const [cloudSaveStatus, setCloudSaveStatus] = useState('saved');
 
+      // Delivery Note (Müşteri/Bayi Logolu Doğrudan Sevk İrsaliyesi) Özel Alanları
+      const defaultDealerFooter = useMemo(() => {
+        const firstContact = customer?.contacts?.[0];
+        return [
+          firstContact?.name ? firstContact.name.toUpperCase() : '',
+          firstContact?.email || '',
+          firstContact?.phone ? `Tel: ${firstContact.phone}` : '',
+          customer?.address || '',
+          customer?.country || ''
+        ].filter(Boolean).join('\n');
+      }, [customer]);
+
+      const [dnNo, setDnNo] = useState(checklist?.dnNo || checklist?.invoiceNumber || '');
+      const [dnEndCustomer, setDnEndCustomer] = useState(
+        checklist?.dnEndCustomer || checklist?.deliveryAddress || [customer?.name, customer?.address, customer?.country].filter(Boolean).join(' ')
+      );
+      const [dnDealerFooter, setDnDealerFooter] = useState(checklist?.dnDealerFooter ?? defaultDealerFooter);
+      const [dnCustomerContact, setDnCustomerContact] = useState(checklist?.dnCustomerContact || '');
+      const [dnMaterialCategory, setDnMaterialCategory] = useState(checklist?.dnMaterialCategory || 'Steel Casting Wear Parts');
+
       // Sigorta Talimatı İçin Denizyolu & Karayolu Özel Alanları (Buluttan Okur)
       const isSeaTransport = String(transporter?.transportType || '').toLowerCase().includes('deniz');
       const [vesselName, setVesselName] = useState(checklist?.vesselName || '');
@@ -6082,7 +6168,7 @@
       const [loadingDate, setLoadingDate] = useState(checklist?.loadingDate || checklist?.checklistDate || '');
 
       // Müşteri Sevk Bilgilendirme Maili State'leri (Denizyolu, Karayolu ve FCA/EXW Uyumlu)
-      const activeDeliveryTermUpper = String(transporter?.deliveryTerm || '').trim().toUpperCase();
+      const activeDeliveryTermUpper = String(deliveryTerm || '').trim().toUpperCase();
       const isFcaOrExwTerm = activeDeliveryTermUpper === 'FCA' || activeDeliveryTermUpper === 'EXW';
 
       const defaultContactFirstName = useMemo(() => {
@@ -6106,7 +6192,6 @@
       const [podName, setPodName] = useState(checklist?.podName || checklist?.vesselDestination || customer?.country || '');
       const [etaDate, setEtaDate] = useState(checklist?.etaDate || checklist?.deliveryDate || '');
 
-      // FCA ve EXW Teslimlerine Özel Alanlar
       const [fcaMailStatus, setFcaMailStatus] = useState(checklist?.fcaMailStatus || 'ready');
       const [fcaPickupAddress, setFcaPickupAddress] = useState(
         checklist?.fcaPickupAddress || [exporter?.name, exporter?.address].filter(Boolean).join(' — ')
@@ -6119,6 +6204,11 @@
       const mailBodyRef = React.useRef(null);
       const isFirstRender = React.useRef(true);
 
+      const effectiveTermAndPlace = useMemo(
+        () => formatDeliveryTermText(deliveryTerm, customer?.country, deliveryPlace),
+        [deliveryTerm, customer?.country, deliveryPlace]
+      );
+
       // Güncel tüm alanları tek pakette toplayan yardımcı
       const buildExportSetPayload = () => ({
         proformaDocTitle,
@@ -6127,6 +6217,8 @@
         downPaymentRate: Number(downPaymentRate) || 0,
         isFreeOfCharge,
         deliveryDate,
+        deliveryTerm,
+        deliveryPlace,
         deliveryAddress: customDeliveryAddress,
         customsDescriptionTR: customsDescTR,
         specialNote,
@@ -6158,7 +6250,12 @@
         fcaMailStatus,
         fcaPickupAddress,
         fcaCustomsBroker,
-        fcaReadyDate
+        fcaReadyDate,
+        dnNo,
+        dnEndCustomer,
+        dnDealerFooter,
+        dnCustomerContact,
+        dnMaterialCategory
       });
 
       // Alanlardan herhangi biri değiştiğinde 600ms sonra otomatik olarak Buluta kaydeder
@@ -6180,12 +6277,13 @@
         return () => clearTimeout(timer);
       }, [
         proformaDocTitle, invoiceDocTitle, hasDownPayment, downPaymentRate, isFreeOfCharge,
-        deliveryDate, customDeliveryAddress, customsDescTR, specialNote, paymentTerms,
+        deliveryDate, deliveryTerm, deliveryPlace, customDeliveryAddress, customsDescTR, specialNote, paymentTerms,
         shipmentNo, bookingNo, containerNo, hasDutyFee, dutyFeeRate, dutyFeeLabel,
         vesselName, vesselFlag, vesselImoYear, vesselDestination, portDepartureDate,
         truckPlateNo, loadingDate, mailMode, mailContactName, hasFumigation,
         ctrType, depotName, depotLocation, stuffingMode, pickUpDate, polName, podName, etaDate,
-        fcaMailStatus, fcaPickupAddress, fcaCustomsBroker, fcaReadyDate
+        fcaMailStatus, fcaPickupAddress, fcaCustomsBroker, fcaReadyDate,
+        dnNo, dnEndCustomer, dnDealerFooter, dnCustomerContact, dnMaterialCategory
       ]);
 
       const handleSaveAndClose = async () => {
@@ -6345,6 +6443,7 @@
         { id: 'proforma', label: 'Proforma' },
         { id: 'invoice', label: 'Invoice' },
         { id: 'packing', label: 'Çeki Listesi' },
+        { id: 'deliveryNote', label: '📦 Delivery Note' },
         { id: 'workOrder', label: 'İş Emri' },
         { id: 'transport', label: 'Nakliye' },
         { id: 'insurance', label: 'Sigorta' },
@@ -6409,6 +6508,36 @@
                     <div className="flex items-center gap-1">
                       <span className="font-bold text-sky-800">📦 Cont:</span>
                       <input type="text" value={containerNo} onChange={e => setContainerNo(e.target.value)} placeholder="ZIMUIST..." className="border border-slate-300 rounded px-1.5 py-0.5 text-[11px] font-bold text-sky-900 w-28 outline-none" />
+                    </div>
+                    <span className="text-slate-300">|</span>
+                    <div className="flex items-center gap-1" title="Teslim Şekli ve Teslim Yeri / Ülke">
+                      <span className="font-bold text-rose-700">Teslim:</span>
+                      <select
+                        value={deliveryTerm}
+                        onChange={e => {
+                          const val = e.target.value;
+                          setDeliveryTerm(val);
+                          if ((val === 'FCA' || val === 'EXW') && !deliveryPlace.trim()) setDeliveryPlace('Körfez');
+                          else if (val !== 'FCA' && val !== 'EXW' && deliveryPlace.trim().toLowerCase() === 'körfez') setDeliveryPlace('');
+                        }}
+                        className="border border-rose-300 rounded px-1 py-0.5 text-[11px] font-extrabold text-rose-800 bg-rose-50/50 outline-none cursor-pointer"
+                      >
+                        <option value="DAP">DAP</option>
+                        <option value="DDP">DDP</option>
+                        <option value="CIF">CIF</option>
+                        <option value="FOB">FOB</option>
+                        <option value="FCA">FCA</option>
+                        <option value="EXW">EXW</option>
+                        <option value="CFR">CFR</option>
+                        <option value="CPT">CPT</option>
+                      </select>
+                      <input
+                        type="text"
+                        value={deliveryPlace}
+                        onChange={e => setDeliveryPlace(e.target.value)}
+                        placeholder={deliveryTerm === 'FCA' || deliveryTerm === 'EXW' ? 'Körfez' : (customer?.country || 'Ülke/Yer')}
+                        className="border border-rose-300 rounded px-1.5 py-0.5 text-[11px] font-extrabold text-rose-900 outline-none w-24"
+                      />
                     </div>
                     <span className="text-slate-300">|</span>
                     <div className="flex items-center gap-1">
@@ -6564,12 +6693,13 @@
                     hasDutyFee,
                     dutyFeeRate,
                     dutyFeeLabel,
-                    paymentTerms
+                    paymentTerms,
+                    deliveryPlace
                   }}
                   exporter={exporter}
                   customer={customer}
                   transporter={transporter}
-                  deliveryTerm={transporter?.deliveryTerm || 'DAP'}
+                  deliveryTerm={deliveryTerm || 'DAP'}
                   showStamp={showStamp}
                   advanceRate={downPaymentRate}
                   hasDownPayment={hasDownPayment}
@@ -6898,7 +7028,7 @@
 
                                   <div className="flex justify-between items-center px-2.5 py-1.5 border-b-4 border-double border-slate-400 text-[11px] bg-white">
                                      <span className="font-extrabold text-black">Invoice Amount</span>
-                                     <span className="text-[#a80000] text-[9.5px] font-black text-center px-1">{formatDeliveryTermText(transporter?.deliveryTerm, customer?.country)}</span>
+                                     <span className="text-[#a80000] text-[9.5px] font-black uppercase text-center px-1">{effectiveTermAndPlace}</span>
                                      <span className="font-black text-black whitespace-nowrap">{finalInvoiceAmount.toLocaleString('tr-TR', {minimumFractionDigits:2, maximumFractionDigits:2})} .-{getSymbol(currency)}</span>
                                   </div>
 
@@ -7222,9 +7352,9 @@
                                         <td className="py-1 px-1 text-center align-middle bg-[#eef2f7]/60">
                                           <div className="flex flex-col items-center justify-center leading-tight">
                                             <CarrierBadge transporter={transporter} />
-                                            {transporter?.deliveryTerm && (
-                                              <span className="text-[#a80000] font-extrabold text-[8px] mt-0.5">
-                                                {formatDeliveryTermText(transporter.deliveryTerm, customer?.country)}
+                                            {effectiveTermAndPlace && (
+                                              <span className="text-[#a80000] font-extrabold text-[8px] uppercase mt-0.5">
+                                                {effectiveTermAndPlace}
                                               </span>
                                             )}
                                           </div>
@@ -7322,7 +7452,7 @@
                           <p className="mt-0.5 font-semibold text-slate-800">{uniquePartNames}</p>
                         </div>
 
-                        <div className="font-extrabold text-[#0047b3] pt-2.5">MAL BEDELİ ({transporter?.deliveryTerm || 'CIF'})</div><div className="font-bold pt-2.5">:</div>
+                        <div className="font-extrabold text-[#0047b3] pt-2.5">MAL BEDELİ ({effectiveTermAndPlace || 'DAP'})</div><div className="font-bold pt-2.5">:</div>
                         <div className="flex justify-between items-center font-bold pt-2.5">
                           <span className="text-[#a80000] font-black text-sm">{finalInvoiceAmount.toLocaleString('tr-TR', {minimumFractionDigits:2})} {currency}</span>
                           <span className="bg-[#eef2f7] border border-slate-300 rounded-lg px-3 py-1 flex gap-2 text-xs">
@@ -7467,7 +7597,7 @@
                       </div>
 
                       <div className="font-extrabold text-[#0047b3]">TESLİM ŞEKLİ</div><div className="font-bold">:</div>
-                      <div className="font-extrabold text-[#a80000]">{formatDeliveryTermText(transporter?.deliveryTerm, customer?.country)}</div>
+                      <div className="font-extrabold text-[#a80000] uppercase">{effectiveTermAndPlace}</div>
                       
                       <div className="font-extrabold text-[#0047b3]">GÜMRÜKLEME</div><div className="font-bold">:</div>
                       <div className="font-extrabold text-black">SAYGILI GÜMRÜK MÜŞAVİRLİĞİ LTD. ŞTİ.</div>
@@ -7572,7 +7702,7 @@
                         </div>
                         
                         <div className="font-extrabold text-[#0047b3] pt-2">SATIŞ ŞEKLİ</div><div className="font-bold pt-2">:</div>
-                        <div className="font-extrabold text-[#a80000] pt-2">{formatDeliveryTermText(transporter?.deliveryTerm, customer?.country)}</div>
+                        <div className="font-extrabold text-[#a80000] uppercase pt-2">{effectiveTermAndPlace}</div>
 
                         {isSeaTransport ? (
                           <>
@@ -7696,7 +7826,7 @@
                     <div className="flex border-b-2 border-black min-h-[55px]">
                       <div className="w-1/2 border-r-2 border-black p-2">
                         <span className="font-bold text-[9.5px]">7 Transport details (Optional)</span>
-                        <div className="mt-0.5 font-semibold">{transporter?.transportType} / {transporter?.deliveryTerm}</div>
+                        <div className="mt-0.5 font-semibold">{transporter?.transportType} / {effectiveTermAndPlace}</div>
                       </div>
                       <div className="w-1/2 p-2">
                         <span className="font-bold text-[9.5px]">8 Remarks</span>
@@ -8723,7 +8853,7 @@
                     </div>
                   </div>
 
-                  {supDeclType === 'eu833' ? (
+                            {supDeclType === 'eu833' ? (
                     <EuSanctionsSupplierDeclPage
                       exporter={exporter}
                       customer={customer}
@@ -8749,13 +8879,305 @@
                 </div>
               )}
 
+              {/* ========================================================================= */}
+              {/* 10. DELIVERY NOTE (MÜŞTERİ / BAYİ LOGOLU SEVK İRSALİYESİ - PDF FORMATI)    */}
+              {/* ========================================================================= */}
+              {activeTab === 'deliveryNote' && (() => {
+                const dnDateDot = invoiceDate.replace(/-/g, '.');
+                const endCustomerDisplay = hasCustomDelivery
+                  ? customDeliveryAddress
+                  : dnEndCustomer;
+                const isDnDense = processedRows.length > 20;
+                const dnCellPad = isDnDense ? 'py-1 px-2 text-[9px]' : 'py-1.5 px-2.5 text-[10px]';
+
+                return (
+                  <div>
+                    {/* Yazdırırken Gizlenen Hızlı Delivery Note Düzenleme Barı */}
+                    <div className="no-print bg-white max-w-[210mm] mx-auto mb-4 rounded-xl p-3.5 shadow border border-slate-300 space-y-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                        <span className="font-extrabold text-slate-800 uppercase flex items-center gap-1.5">
+                          📦 Delivery Note Ayarları (Müşteri / Bayi Logolu Teslim İrsaliyesi)
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-slate-600">Delivery Note No:</span>
+                          <input
+                            type="text"
+                            value={dnNo}
+                            onChange={e => setDnNo(e.target.value)}
+                            className="px-2.5 py-1 border border-slate-300 rounded-lg font-bold w-44 outline-none focus:border-blue-500"
+                          />
+                          <span className="font-bold text-slate-600">Malzeme Başlığı:</span>
+                          <input
+                            type="text"
+                            value={dnMaterialCategory}
+                            onChange={e => setDnMaterialCategory(e.target.value)}
+                            className="px-2.5 py-1 border border-slate-300 rounded-lg font-bold w-48 outline-none focus:border-blue-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">
+                            Son Alıcı / Teslim Müşterisi (CUSTOMER)
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={hasCustomDelivery ? customDeliveryAddress : dnEndCustomer}
+                            onChange={e => {
+                              if (hasCustomDelivery) setCustomDeliveryAddress(e.target.value);
+                              setDnEndCustomer(e.target.value);
+                            }}
+                            placeholder="Örn: Karmøy Winch AS Bygnesveien 30 N-4291 KOPERVIK NORWAY"
+                            className="w-full px-2.5 py-1 border border-slate-300 rounded-lg text-xs font-semibold outline-none focus:border-blue-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">
+                            Sol Alt DEALER Yetkili / İletişim Kutusu
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={dnDealerFooter}
+                            onChange={e => setDnDealerFooter(e.target.value)}
+                            placeholder="Yetkili Adı, Ünvan, Mail, Tel, Adres..."
+                            className="w-full px-2.5 py-1 border border-slate-300 rounded-lg text-xs font-medium outline-none focus:border-blue-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-extrabold text-slate-500 uppercase mb-0.5">
+                            Sağ Alt CUSTOMER İletişim / Tel Kutusu
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={dnCustomerContact}
+                            onChange={e => setDnCustomerContact(e.target.value)}
+                            placeholder="Örn: Contact person: Terje tel 0047 52 85 68 19"
+                            className="w-full px-2.5 py-1 border border-slate-300 rounded-lg text-xs font-medium outline-none focus:border-blue-500"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* DELIVERY NOTE A4 SAYFASI */}
+                    <div
+                      className="bg-white p-6 mx-auto w-full shadow-lg relative print-page flex flex-col justify-between font-sans text-black border border-slate-300"
+                      style={{ width: '210mm', height: '287mm', minHeight: '287mm' }}
+                    >
+                      {/* ÜST BÖLÜM: MÜŞTERİ (DEALER) LOGOSU VE BAŞLIK */}
+                      <div className="shrink-0">
+                        <div className="flex justify-between items-center mb-3 pb-2 border-b-2 border-[#0f296b]">
+                          <div className="flex items-center">
+                            {customer?.logo ? (
+                              <img src={customer.logo} alt={customer?.name} className="h-16 max-w-[230px] object-contain" />
+                            ) : (
+                              <div className="text-xl font-black text-[#0f296b] uppercase tracking-wide">{customer?.name}</div>
+                            )}
+                          </div>
+                          <div className="text-right">
+                            <div className="bg-[#0f296b] text-white font-black text-base px-6 py-1.5 rounded-lg uppercase tracking-widest shadow-sm">
+                              Delivery Note
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* DEALER / CUSTOMER / YOUR ORDER NO KARTI */}
+                        <div className="border border-slate-300 rounded-xl overflow-hidden mb-3 text-[10.5px] shadow-sm">
+                          {/* DEALER SATIRI */}
+                          <div className="grid grid-cols-[120px_1fr_225px] gap-3 p-3 bg-white items-start border-b border-slate-200">
+                            <div className="font-black text-[#0f296b] uppercase tracking-wider text-[10px] pt-0.5">
+                              DEALER
+                            </div>
+                            <div className="border-l border-slate-200 pl-3">
+                              <div className="font-black text-[12.5px] text-black uppercase">{customer?.name}</div>
+                              <div className="text-slate-800 leading-snug mt-0.5">{customer?.address}</div>
+                              <div className="font-bold text-black mt-0.5">{customer?.country}</div>
+                              {customer?.vatNo && (
+                                <div className="font-extrabold text-slate-800 text-[10px] mt-0.5">VAT nr: {customer.vatNo}</div>
+                              )}
+                            </div>
+                            <div className="border border-slate-300 rounded-lg p-2 bg-slate-50 text-[10px] divide-y divide-slate-200">
+                              <div className="flex justify-between py-1">
+                                <span className="font-bold text-slate-700">Delivery Note Date :</span>
+                                <span className="font-black text-black">{dnDateDot}</span>
+                              </div>
+                              <div className="flex justify-between py-1">
+                                <span className="font-bold text-slate-700">Delivery Note No :</span>
+                                <span className="font-black text-[#0f296b]">{dnNo}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* CUSTOMER (SON TESLİM ALICISI) SATIRI */}
+                          <div className="grid grid-cols-[120px_1fr] gap-3 px-3 py-2.5 bg-[#f8fafc] border-b border-slate-200 items-center">
+                            <div className="font-black text-[#0f296b] uppercase tracking-wider text-[10px]">
+                              CUSTOMER
+                            </div>
+                            <div className="border-l border-slate-200 pl-3 font-extrabold text-[11px] text-black whitespace-pre-line leading-snug">
+                              {endCustomerDisplay}
+                            </div>
+                          </div>
+
+                          {/* YOUR ORDER NO SATIRI */}
+                          <div className="grid grid-cols-[120px_1fr] gap-3 px-3 py-2 bg-white items-center">
+                            <div className="font-black text-[#0f296b] uppercase tracking-wider text-[10px]">
+                              YOUR ORDER NO
+                            </div>
+                            <div className="border-l border-slate-200 pl-3 font-black text-[11px] text-[#a80000]">
+                              {uniqueOrders || '-'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="text-center font-bold text-[10.5px] text-slate-800 mb-2.5">
+                          Below is the list of materials to be delivered for your <span className="font-black underline text-black">{uniqueOrders || 'purchase'}</span> order.
+                        </div>
+                      </div>
+
+                      {/* ORTA BÖLÜM: WEIGHT AND PACKING LIST TABLOSU */}
+                      <div className="flex-1 flex flex-col justify-between border border-slate-300 rounded-xl overflow-hidden bg-white min-h-0">
+                        <div className="flex-1 overflow-hidden">
+                          <table className="w-full text-center border-collapse" style={{ tableLayout: 'fixed' }}>
+                            <colgroup>
+                              <col className="w-[44%]" />
+                              <col className="w-[9%]" />
+                              <col className="w-[9%]" />
+                              <col className="w-[12%]" />
+                              <col className="w-[12%]" />
+                              <col className="w-[14%]" />
+                            </colgroup>
+                            <thead>
+                              <tr className="bg-[#0f296b] text-white border-b border-white/25">
+                                <th colSpan="6" className="py-1.5 px-2 font-black uppercase tracking-widest text-[10.5px]">
+                                  WEIGHT AND PACKING LIST
+                                </th>
+                              </tr>
+                              <tr className="bg-[#0f296b] text-white border-b border-slate-300 text-[9.5px] font-bold">
+                                <th className="border-r border-white/25 py-1 px-2.5 text-left">Description</th>
+                                <th className="border-r border-white/25 py-1 px-1">Quantity</th>
+                                <th className="border-r border-white/25 py-1 px-1">Packing</th>
+                                <th className="border-r border-white/25 py-1 px-1">Net Weight</th>
+                                <th className="border-r border-white/25 py-1 px-1">Brut Weight</th>
+                                <th className="py-1 px-1">Pallet Dimensions</th>
+                              </tr>
+                            </thead>
+                            <tbody className="align-middle text-black">
+                              {dnMaterialCategory && (
+                                <tr className="bg-slate-100 border-b border-slate-300">
+                                  <td colSpan="6" className="text-left font-extrabold py-1 px-2.5 text-[10px] text-[#0f296b]">
+                                    {dnMaterialCategory}
+                                  </td>
+                                </tr>
+                              )}
+                              {processedRows.map((rowInfo, idx) => {
+                                const item = rowInfo.item;
+                                const isEven = idx % 2 === 1;
+                                const rowBg = rowInfo.isMerged ? rowInfo.groupColor : (isEven ? 'bg-[#eef2f7]' : 'bg-white');
+                                const cleanedDwg = cleanDrawingNo(item.resimNo);
+
+                                return (
+                                  <tr key={idx} className={`${rowBg} border-b border-slate-300`}>
+                                    <td className={`border-r border-slate-300 ${dnCellPad} text-left font-medium`}>
+                                      <span className="font-bold text-black">{item.parcaAdi}</span>{cleanedDwg ? ` ${cleanedDwg}` : ''}
+                                    </td>
+                                    <td className={`border-r border-slate-300 ${dnCellPad} font-extrabold`}>{item.adet}</td>
+                                    {rowInfo.isFirstInGroup ? (
+                                      <>
+                                        <td rowSpan={rowInfo.rowSpan} className={`border-r border-slate-300 ${dnCellPad} font-extrabold text-[#0f296b] align-middle ${rowBg}`}>{item.paletNo}</td>
+                                        <td className={`border-r border-slate-300 ${dnCellPad} whitespace-nowrap font-medium`}>{item.netKg ? `${Number(item.netKg).toLocaleString('tr-TR')} KGS` : '-'}</td>
+                                        <td rowSpan={rowInfo.rowSpan} className={`border-r border-slate-300 ${dnCellPad} font-extrabold text-black align-middle whitespace-nowrap ${rowBg}`}>{item.brutKg ? `${Number(item.brutKg).toLocaleString('tr-TR')} KGS` : '-'}</td>
+                                        <td rowSpan={rowInfo.rowSpan} className={`${dnCellPad} font-semibold text-black align-middle whitespace-nowrap ${rowBg}`}>{item.paletEbatlari}</td>
+                                      </>
+                                    ) : (
+                                      <td className={`border-r border-slate-300 ${dnCellPad} whitespace-nowrap font-medium`}>{item.netKg ? `${Number(item.netKg).toLocaleString('tr-TR')} KGS` : '-'}</td>
+                                    )}
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {/* TABLO ALT TOPLAM SATIRI */}
+                        <div className="shrink-0 border-t-2 border-slate-400">
+                          <table className="w-full text-center text-[10px] font-bold border-collapse" style={{ tableLayout: 'fixed' }}>
+                            <colgroup>
+                              <col className="w-[44%]" />
+                              <col className="w-[9%]" />
+                              <col className="w-[9%]" />
+                              <col className="w-[12%]" />
+                              <col className="w-[12%]" />
+                              <col className="w-[14%]" />
+                            </colgroup>
+                            <tbody>
+                              <tr className="bg-[#eef2f7] text-black">
+                                <td className="border-r border-slate-300 py-2 px-2 uppercase font-black tracking-wider">TOTAL</td>
+                                <td className="border-r border-slate-300 py-2 px-1 font-black">{totals?.totalAdet?.toLocaleString('tr-TR')}</td>
+                                <td className="border-r border-slate-300 py-2 px-1 font-black text-[#0f296b]">{totals?.paletCount}</td>
+                                <td className="border-r border-slate-300 py-2 px-1 font-black whitespace-nowrap">{totals?.totalNetKg?.toLocaleString('tr-TR')} KGS</td>
+                                <td className="border-r border-slate-300 py-2 px-1 font-black whitespace-nowrap">{totals?.totalBrutKg?.toLocaleString('tr-TR')} KGS</td>
+                                <td className="py-1.5 px-1 text-center align-middle">
+                                  <CarrierBadge transporter={transporter} />
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+
+                      {/* ALT BÖLÜM: ONLY X PALLETS + DEALER & CUSTOMER İLETİŞİM KUTULARI */}
+                      <div className="pt-2.5 shrink-0 space-y-2.5">
+                        <div className="text-center font-black text-xs text-[#a80000] tracking-wide uppercase">
+                          ONLY {totals?.paletCount} Pallets
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-4 items-stretch text-[9.5px]">
+                          {/* Sol Alt: DEALER KUTUSU */}
+                          <div className="border border-slate-300 rounded-xl p-3 bg-slate-50/70 flex justify-between items-start gap-2">
+                            <div>
+                              <div className="font-black text-[#0f296b] uppercase tracking-wider text-[9px] mb-1">DEALER</div>
+                              <div className="whitespace-pre-line leading-snug font-semibold text-slate-800">
+                                {dnDealerFooter || `${customer?.name}\n${customer?.address}\n${customer?.country}`}
+                              </div>
+                            </div>
+                            {customer?.logo && (
+                              <img src={customer.logo} alt="Dealer Logo" className="h-10 max-w-[100px] object-contain shrink-0" />
+                            )}
+                          </div>
+
+                          {/* Sağ Alt: CUSTOMER KUTUSU */}
+                          <div className="border border-slate-300 rounded-xl p-3 bg-slate-50/70 flex flex-col justify-between">
+                            <div>
+                              <div className="font-black text-[#0f296b] uppercase tracking-wider text-[9px] mb-1">CUSTOMER</div>
+                              <div className="font-bold text-black whitespace-pre-line leading-snug">
+                                {endCustomerDisplay}
+                              </div>
+                              {dnCustomerContact && (
+                                <div className="mt-1.5 pt-1.5 border-t border-slate-200 font-semibold text-[#0047b3] whitespace-pre-line">
+                                  {dnCustomerContact}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="w-full text-center text-[8.5px] bg-[#e2e8f0] border border-slate-300 rounded-lg py-1.5 px-2 font-bold text-black">
+                          {customer?.name} — <span className="font-normal">{customer?.address} {customer?.country}</span>
+                          {customer?.vatNo ? ` — VAT: ${customer.vatNo}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
             </div>
           </div>
         </div>
       );
     }
 
-    function PrintModal({ checklist, exporter, customer, transporter, onClose }) {                  
+    function PrintModal({ checklist, exporter, customer, transporter, onClose }) {    
       const items = checklist?.items || [];
       const processedRows = useMemo(() => processTableRows(items), [items]);
       const totals = useMemo(() => calculateTotals(items, processedRows), [items, processedRows]);
@@ -8827,7 +9249,7 @@
                     </p>
                     <p className="font-black text-xs text-black">{transporter?.name || '-'}</p>
                     <p className="text-slate-800 leading-tight mt-0.5">{transporter?.address || '-'}</p>
-                    <p className="text-slate-800 mt-0.5"><strong>Teslim Şekli:</strong> {transporter?.deliveryTerm || '-'} | <strong>Taşıma:</strong> {transporter?.transportType || '-'}</p>
+                    <p className="text-slate-800 mt-0.5"><strong>Teslim Şekli:</strong> {formatDeliveryTermText(checklist?.deliveryTerm || transporter?.deliveryTerm, customer?.country, checklist?.deliveryPlace) || '-'} | <strong>Taşıma:</strong> {transporter?.transportType || '-'}</p>
                   </div>
 
                   <div className="border border-slate-300 p-2.5 rounded-xl bg-white">
